@@ -15,7 +15,10 @@ const PRESETS = {"1 por dia": ["19:00"], "2 por dia": ["12:00", "19:00"], "3 por
 const TAMANHO_MAX = 95 * 1024 * 1024; // a API do GitHub aceita arquivos de até 100 MB
 
 const estado = {chave: localStorage.getItem("canais-chave") || "", repo: localStorage.getItem("canais-repo") || "",
-  canal: localStorage.getItem("canais-canal") || "", ramo: "main", perfil: null, fila: [], aba: "fila"};
+  canal: localStorage.getItem("canais-canal") || "", ramo: "main", perfil: null, fila: [], aba: "fila",
+  numeros: null, ordemNumeros: "recentes"};
+const JANELA_SLOT_H = 6;   // agenda.JANELA_SLOT_H: um post até 6 h depois do horário ainda vale para ele
+const LONGO_S = 45;        // acima disso o Short do canal costuma travar (números de 2026-12)
 
 const $ = (id) => document.getElementById(id);
 function el(tag, props = {}, ...filhos) {
@@ -110,7 +113,7 @@ async function entrar() {
 }
 
 function mostrar(tela) {
-  for (const id of ["tela-entrar", "tela-escolher", "tela-fila", "tela-enviar", "tela-horarios", "tela-links"])
+  for (const id of ["tela-entrar", "tela-escolher", "tela-fila", "tela-enviar", "tela-numeros", "tela-horarios", "tela-links"])
     $(id).hidden = id !== tela;
   const logado = tela.startsWith("tela-") && !["tela-entrar", "tela-escolher"].includes(tela);
   $("abas").hidden = !logado; $("botao-atualizar").hidden = !logado;
@@ -183,11 +186,12 @@ async function carregar() {
   estado.publicados = await lerJson(`${base()}/controle/estado.json`) || {};
   estado.recebidos = (await lerJson(`${base()}/controle/celular.json`) || {}).recebidos || [];
   estado.titulos = await lerJson(`${base()}/controle/postados.json`) || {};
+  estado.numeros = await lerJson(`${base()}/controle/numeros.json`);
   aviso("");
   desenharTudo();
 }
 
-function desenharTudo() { desenharFila(); desenharEnviar(); desenharHorarios(); desenharLinks(); }
+function desenharTudo() { desenharFila(); desenharEnviar(); desenharNumeros(); desenharHorarios(); desenharLinks(); }
 
 // ---------- agenda (o mesmo de darkops/agenda.py) ----------
 const horarios = (p) => {
@@ -197,32 +201,39 @@ const horarios = (p) => {
 };
 const diasDoCanal = (p) => Array.isArray(p.dias_postagem) ? p.dias_postagem.map(Number) : [0, 1, 2, 3, 4, 5, 6];
 const fuso = (p) => FUSOS[p.mercado] || "America/Sao_Paulo";
-function agoraNoFuso(tz) {
+function agoraNoFuso(tz, quando = new Date()) {
   const partes = Object.fromEntries(new Intl.DateTimeFormat("en-CA", {timeZone: tz, year: "numeric", month: "2-digit",
-    day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23"}).formatToParts(new Date()).map((x) => [x.type, x.value]));
+    day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23"}).formatToParts(quando).map((x) => [x.type, x.value]));
   return `${partes.year}-${partes.month}-${partes.day} ${partes.hour}:${partes.minute}`;
 }
-function proximos(p, quantidade) {
+function proximos(p, quantidade, slots = {}) {
+  // o horário que já passou continua valendo por JANELA_SLOT_H horas enquanto estiver sem post (a nuvem ainda posta
+  // nele): antes, entre 19h e o post das 19h05, a previsão pulava o vídeo da vez para o dia seguinte
   const agora = agoraNoFuso(fuso(p));
-  const [a, m, d] = agora.slice(0, 10).split("-").map(Number);
+  const desde = agoraNoFuso(fuso(p), new Date(Date.now() - JANELA_SLOT_H * 3600e3));
+  const [a, m, d] = desde.slice(0, 10).split("-").map(Number);
   const saida = [], dias = diasDoCanal(p), pausa = /^\d{4}-\d{2}-\d{2}$/.test(p.pausar_ate || "") ? p.pausar_ate : "";
-  for (let n = 0; n < 60 && saida.length < quantidade; n++) {
+  let passado = "";  // como agenda.slot_atual: só o ÚLTIMO horário que já passou, e só dentro da janela
+  for (let n = 0; n < 62 && saida.length < quantidade; n++) {
     const dia = new Date(Date.UTC(a, m - 1, d + n, 12));
     const iso = dia.toISOString().slice(0, 10);
     if (!dias.includes((dia.getUTCDay() + 6) % 7) || (pausa && iso <= pausa)) continue;
     for (const h of horarios(p)) {
       const momento = `${iso} ${h}`;
-      if (momento > agora && saida.length < quantidade) saida.push(momento);
+      if (momento <= agora) { if (momento >= desde) passado = momento; }
+      else if (saida.length < quantidade) saida.push(momento);
     }
   }
-  return saida;
+  if (passado && !slots[passado]) saida.unshift(passado);
+  return saida.slice(0, quantidade);
 }
 function quandoLegivel(momento) {
   const [data, hora] = momento.split(" ");
   const dia = new Date(data + "T12:00:00Z");
   const hoje = agoraNoFuso(fuso(estado.perfil)).slice(0, 10);
   const amanha = new Date(Date.parse(hoje + "T12:00:00Z") + 864e5).toISOString().slice(0, 10);
-  const nome = data === hoje ? "hoje" : data === amanha ? "amanhã" :
+  const ontem = new Date(Date.parse(hoje + "T12:00:00Z") - 864e5).toISOString().slice(0, 10);
+  const nome = data === hoje ? "hoje" : data === amanha ? "amanhã" : data === ontem ? "ontem" :
     `${DIAS[(dia.getUTCDay() + 6) % 7].toLowerCase()} ${data.slice(8, 10)}/${data.slice(5, 7)}`;
   return `${nome} ${hora}`;
 }
@@ -236,7 +247,7 @@ function previsao() {
   // como agenda.escolher, sem o rodízio de assunto: agendados na hora deles, depois a ordem do dono e a da fila
   const restantes = ordemDeSaida().filter((i) => i.dados.aprovado === true);
   const quando = {};
-  for (const momento of proximos(estado.perfil, 40)) {
+  for (const momento of proximos(estado.perfil, 40, estado.slots)) {
     let i = restantes.findIndex((r) => agendado(r.dados) && agendado(r.dados) <= momento);
     if (i < 0) i = restantes.findIndex((r) => !agendado(r.dados));
     if (i < 0) continue;
@@ -255,7 +266,7 @@ function desenharFila() {
   const marcas = {};
   for (const i of ordem) { const s = (i.dados.pronto || {}).sha256; if (s) marcas[s] = (marcas[s] || 0) + 1; }
   const aprovados = ordem.filter((i) => i.dados.aprovado === true);
-  $("fila-contagem").textContent = `· ${aprovados.length} aprovados de ${ordem.length}`;
+  $("fila-contagem").textContent = `${aprovados.length} aprovados de ${ordem.length}`;
   const proximo = ordem.find((i) => quando[i.nome] && Object.values(quando).sort()[0] === quando[i.nome]);
   const fim = Object.values(quando).sort().pop();
   const resumo = $("resumo"); resumo.replaceChildren(
@@ -267,7 +278,8 @@ function desenharFila() {
     const d = item.dados;
     const etiquetas = el("div", {classe: "etiquetas"},
       el("span", {classe: d.aprovado ? "etiqueta ok" : "etiqueta espera", texto: d.aprovado ? "aprovado" : "esperando aprovação"}),
-      d.duracao_s ? el("span", {classe: "etiqueta", texto: `${Math.round(d.duracao_s)} s`}) : null,
+      d.duracao_s ? el("span", {classe: d.duracao_s > LONGO_S ? "etiqueta espera" : "etiqueta",
+        texto: `${Math.round(d.duracao_s)} s` + (d.duracao_s > LONGO_S ? " · longo" : "")}) : null,
       quando[item.nome] ? el("span", {classe: "etiqueta quando", texto: "sai " + quandoLegivel(quando[item.nome])}) : null,
       agendado(d) ? el("span", {classe: "etiqueta", texto: "agendado " + quandoLegivel(agendado(d))}) : null,
       marcas[(d.pronto || {}).sha256] > 1 ? el("span", {classe: "etiqueta alerta", texto: "repetido"}) : null);
@@ -278,7 +290,9 @@ function desenharFila() {
       el("button", {type: "button", classe: "discreto", texto: "↓", "aria-label": "Descer", onclick: () => mover(indice, 1)}),
       el("button", {type: "button", classe: "discreto", texto: "Primeiro", onclick: () => mover(indice, -indice)}),
       el("button", {type: "button", classe: "discreto", texto: "Título", onclick: () => editarTitulo(item)}));
-    lista.append(el("div", {classe: "cartao item"}, el("div", {classe: "titulo-item", texto: tituloDe(d)}), etiquetas, acoes));
+    lista.append(el("div", {classe: "cartao item" + (d.aprovado ? "" : " apagado")},
+      el("div", {classe: "linha-item"}, el("span", {classe: "numero", texto: String(indice + 1)}),
+        el("div", {classe: "titulo-item", texto: tituloDe(d)})), etiquetas, acoes));
   });
   if (!ordem.length) lista.append(el("p", {classe: "suave", texto: "A fila está vazia. Envie um vídeo na aba Enviar."}));
 }
@@ -375,7 +389,7 @@ async function enviar() {
       {caminho: `entrada/${estado.canal}/${id}.json`, conteudo: json({titulo, descricao: $("descricao").value.trim(),
         aprovar: $("aprovar").checked, arquivo: arquivo.name, enviado_em: new Date().toISOString()})},
     ], `celular: vídeo novo (${titulo.slice(0, 60)})`);
-    $("video").value = ""; $("titulo").value = ""; $("descricao").value = ""; contarTitulo();
+    $("video").value = ""; $("titulo").value = ""; $("descricao").value = ""; contarTitulo(); mostrarPrevia();
     mostrarEstado("Enviado! A nuvem confere o vídeo e põe na fila em 1 a 2 minutos. O resultado aparece em Recebidos.");
     esperarRecebido(id);
   } catch (e) {
@@ -393,6 +407,111 @@ async function esperarRecebido(id, tentativa = 0) {
   }, 15000);
 }
 function contarTitulo() { $("titulo-conta").textContent = `${$("titulo").value.length}/100`; }
+
+// prévia do vídeo escolhido: nome do arquivo, duração e formato, antes de escrever o título (em 2026-12-03 cinco
+// vídeos foram com o texto um do outro porque a escolha do arquivo e o título não batiam)
+let previaUrl = "";
+function mostrarPrevia() {
+  const arquivo = $("video").files[0];
+  if (previaUrl) { URL.revokeObjectURL(previaUrl); previaUrl = ""; }
+  $("previa").hidden = !arquivo;
+  if (!arquivo) return;
+  $("previa-nome").textContent = arquivo.name;
+  const info = $("previa-info"); info.replaceChildren(el("span", {classe: "etiqueta", texto: `${(arquivo.size / 1048576).toFixed(1)} MB`}));
+  const video = $("previa-video");
+  previaUrl = URL.createObjectURL(arquivo);
+  video.onloadedmetadata = () => {
+    const s = Math.round(video.duration || 0), vertical = video.videoHeight > video.videoWidth;
+    info.append(
+      el("span", {classe: s > LONGO_S ? "etiqueta espera" : "etiqueta ok", texto: `${s} s` + (s > LONGO_S ? " · longo para o canal" : "")}),
+      el("span", {classe: vertical ? "etiqueta ok" : "etiqueta alerta", texto: vertical ? "vertical" : "não é vertical"}));
+    try { video.currentTime = Math.min(0.5, (video.duration || 1) / 2); } catch { /* alguns celulares não deixam */ }
+  };
+  video.src = previaUrl;
+}
+
+// ---------- Números (controle/numeros.json, gravado pela nuvem: celular.py numeros) ----------
+const fmt = (n) => Number(n || 0).toLocaleString("pt-BR");
+const curto = (n) => n >= 1e6 ? (n / 1e6).toFixed(1).replace(".", ",") + " mi" : n >= 1e4 ? Math.round(n / 1e3) + " mil" : fmt(n);
+function haQuanto(iso) {
+  const min = Math.max(0, (Date.now() - Date.parse(iso)) / 6e4);
+  if (min < 60) return "há pouco";
+  if (min < 24 * 60) return `há ${Math.round(min / 60)} h`;
+  const d = Math.round(min / 1440);
+  return d === 1 ? "ontem" : `há ${d} dias`;
+}
+const media = (xs) => xs.length ? Math.round(xs.reduce((a, b) => a + b, 0) / xs.length) : 0;
+
+function kpi(rotulo, valor, detalhe) {
+  return el("div", {classe: "cartao kpi"}, el("div", {classe: "rotulo", texto: rotulo}),
+    el("div", {classe: "kpi-valor", texto: valor}), detalhe ? el("div", {classe: "suave", texto: detalhe}) : null);
+}
+
+function desenharNumeros() {
+  const n = estado.numeros;
+  const kpis = $("numeros-kpis"), grafico = $("numeros-grafico"), lista = $("numeros-videos"), dica = $("numeros-dica");
+  for (const c of [kpis, grafico, lista, dica]) c.replaceChildren();
+  $("numeros-aviso").hidden = true; dica.hidden = true;
+  if (!n) {
+    $("numeros-quando").textContent = "";
+    grafico.append(el("p", {classe: "suave", texto: "Os números chegam na próxima rodada da nuvem (no máximo 30 minutos depois de um horário de postagem)."}));
+    return;
+  }
+  $("numeros-quando").textContent = n.atualizado ? "atualizado " + quandoLegivel(n.atualizado) : "";
+  if (n.erro || n.aviso) { $("numeros-aviso").textContent = n.erro || n.aviso; $("numeros-aviso").hidden = false; }
+  const videos = n.videos || [], canal = n.canal || {};
+  const somaViews = videos.reduce((a, v) => a + (v.views || 0), 0);
+  const curtidas = videos.reduce((a, v) => a + (v.curtidas || 0), 0);
+  kpis.append(kpi("Inscritos", fmt(canal.inscritos)), kpi("Visualizações", curto(somaViews), `${videos.length} vídeos`),
+    kpi("Curtidas", fmt(curtidas), somaViews ? `${(curtidas / somaViews * 100).toFixed(1).replace(".", ",")}% das views` : ""));
+
+  // visualizações por dia (o YouTube entrega com uns 2 dias de atraso)
+  const dias = (n.dias || []).slice(-28);
+  const maximo = Math.max(0, ...dias.map((d) => d.views));
+  grafico.append(el("div", {classe: "rotulo", texto: "Visualizações por dia"}));
+  if (!maximo) {
+    grafico.append(el("p", {classe: "suave", texto: "O YouTube ainda não entregou os números por dia (demora uns 2 dias)."}));
+  } else {
+    const barras = el("div", {classe: "barras"});
+    for (const d of dias) {
+      const barra = el("div", {classe: "barra", title: `${d.dia.slice(8)}/${d.dia.slice(5, 7)}: ${fmt(d.views)}`});
+      barra.style.height = Math.max(2, Math.round(d.views / maximo * 100)) + "%";
+      barras.append(barra);
+    }
+    const sete = dias.slice(-7).reduce((a, d) => a + d.views, 0), inscritos = dias.slice(-7).reduce((a, d) => a + d.inscritos, 0);
+    grafico.append(barras, el("div", {classe: "suave", texto: `Últimos 7 dias com dados: ${fmt(sete)} visualizações e ${fmt(inscritos)} inscritos.`}));
+  }
+
+  // a regra que os números do canal já mostraram: vídeo curto vai mais longe
+  const curtos = videos.filter((v) => v.duracao_s && v.duracao_s <= LONGO_S), longos = videos.filter((v) => v.duracao_s > LONGO_S);
+  if (curtos.length && longos.length) {
+    dica.hidden = false;
+    dica.append(el("div", {classe: "rotulo", texto: "O que os números dizem"}),
+      el("div", {texto: `Vídeos de até ${LONGO_S} s: ${fmt(media(curtos.map((v) => v.views)))} visualizações em média. ` +
+        `Acima de ${LONGO_S} s: ${fmt(media(longos.map((v) => v.views)))}.`}));
+  }
+
+  const ordem = [...videos].sort(estado.ordemNumeros === "views" ? (a, b) => b.views - a.views :
+    (a, b) => (b.publicado || "").localeCompare(a.publicado || ""));
+  const melhor = Math.max(0, ...videos.map((v) => v.views));
+  for (const v of ordem) {
+    const etiquetas = el("div", {classe: "etiquetas"},
+      el("span", {classe: "etiqueta", texto: `👁 ${fmt(v.views)}`}),
+      el("span", {classe: "etiqueta", texto: `♥ ${fmt(v.curtidas)}`}),
+      el("span", {classe: "etiqueta", texto: `💬 ${fmt(v.comentarios)}`}),
+      v.retencao_pct !== undefined ? el("span", {classe: "etiqueta", texto: `retenção ${String(v.retencao_pct).replace(".", ",")}%`}) : null,
+      v.inscritos ? el("span", {classe: "etiqueta ok", texto: `+${fmt(v.inscritos)} inscritos`}) : null,
+      v.duracao_s ? el("span", {classe: v.duracao_s > LONGO_S ? "etiqueta espera" : "etiqueta", texto: `${v.duracao_s} s`}) : null);
+    const capa = el("img", {classe: "capa", alt: "", loading: "lazy", src: `https://i.ytimg.com/vi/${encodeURIComponent(v.id)}/mqdefault.jpg`});
+    lista.append(el("a", {classe: "cartao video link", href: `https://youtu.be/${encodeURIComponent(v.id)}`, target: "_blank", rel: "noopener noreferrer"},
+      capa,
+      el("div", {classe: "item"},
+        el("div", {classe: "titulo-item", texto: (v.views === melhor && melhor ? "🏆 " : "") + v.titulo}),
+        el("div", {classe: "suave", texto: v.publicado ? "postado " + haQuanto(v.publicado) : ""}),
+        etiquetas)));
+  }
+  if (!ordem.length) lista.append(el("p", {classe: "suave", texto: "Nenhum vídeo no canal ainda."}));
+}
 
 // ---------- Horários ----------
 let rascunho = null;
@@ -478,6 +597,13 @@ document.addEventListener("DOMContentLoaded", () => {
   $("chave").addEventListener("keydown", (e) => { if (e.key === "Enter") entrar(); });
   $("botao-enviar").addEventListener("click", enviar);
   $("titulo").addEventListener("input", contarTitulo);
+  $("video").addEventListener("change", mostrarPrevia);
+  for (const b of $("numeros-ordem").querySelectorAll("button"))
+    b.addEventListener("click", () => {
+      estado.ordemNumeros = b.dataset.ordem;
+      for (const o of $("numeros-ordem").querySelectorAll("button")) o.classList.toggle("ativo", o === b);
+      desenharNumeros();
+    });
   $("botao-salvar-horarios").addEventListener("click", salvarHorarios);
   $("botao-mais-horario").addEventListener("click", () => { if (rascunho.horarios.length < 8) { rascunho.horarios.push("12:00"); campos(); } });
   $("botao-sair").addEventListener("click", () => { if (confirm("Apagar a chave deste celular?")) sair(); });
