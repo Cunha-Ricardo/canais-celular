@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src https://api.github.com; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#ffc400">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Canais">
+  <title>Canais</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icone-192.png">
+  <link rel="apple-touch-icon" href="icone-192.png">
+  <link rel="stylesheet" href="app.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="topo">
+    <div class="marca"><img src="icone-192.png" alt="" width="32" height="32"><span id="canal-nome">Canais</span></div>
+    <button type="button" id="botao-atualizar" class="discreto" hidden>Atualizar</button>
+  </header>
+
+  <main>
+    <!-- primeira vez: a chave do GitHub -->
+    <section id="tela-entrar" hidden>
+      <h1>Conectar ao GitHub</h1>
+      <p>O app fala só com o seu repositório privado da fila. Crie uma chave que só mexe nele:</p>
+      <ol class="passos">
+        <li>No GitHub: <b>Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token</b>.</li>
+        <li><b>Repository access:</b> "Only select repositories" e escolha só o repositório da fila.</li>
+        <li><b>Permissions:</b> <i>Contents</i> = Read and write e <i>Actions</i> = Read-only.</li>
+        <li>Validade de até 1 ano. Copie a chave e cole aqui.</li>
+      </ol>
+      <label class="campo">Chave do GitHub
+        <input id="chave" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github_pat_...">
+      </label>
+      <button type="button" id="botao-entrar" class="principal">Entrar</button>
+      <p class="suave">A chave fica guardada só neste celular. Para tirar, use "Sair" no fim da página.</p>
+      <p id="erro-entrar" class="erro" hidden></p>
+    </section>
+
+    <!-- escolher o repositório ou o canal, quando há mais de um -->
+    <section id="tela-escolher" hidden>
+      <h1 id="escolher-titulo">Escolha</h1>
+      <div id="escolher-lista" class="lista"></div>
+    </section>
+
+    <section id="tela-fila" class="aba" hidden>
+      <div id="resumo" class="cartao resumo"></div>
+      <h2>Fila <span id="fila-contagem" class="suave"></span></h2>
+      <p class="suave">A ordem abaixo é a de saída. Só sai o que estiver aprovado.</p>
+      <div id="fila-lista" class="lista"></div>
+    </section>
+
+    <section id="tela-enviar" class="aba" hidden>
+      <h2>Enviar vídeo</h2>
+      <div id="regras" class="cartao regras" hidden></div>
+      <label class="campo">Vídeo (vertical 9:16, até 3 min)
+        <input id="video" type="file" accept="video/mp4,video/quicktime,video/*">
+      </label>
+      <label class="campo">Título do YouTube <span id="titulo-conta" class="suave">0/100</span>
+        <input id="titulo" type="text" maxlength="100" placeholder="Ex.: O Léo apagou o banco sem querer">
+      </label>
+      <label class="campo">Descrição
+        <textarea id="descricao" rows="5" maxlength="4900" placeholder="O que o vídeo explica. Hashtags no fim, como #Shorts #programacao"></textarea>
+      </label>
+      <label class="marcar"><input id="aprovar" type="checkbox" checked> Aprovar para postar (entra na fila na vez dele)</label>
+      <button type="button" id="botao-enviar" class="principal">Enviar</button>
+      <div id="envio-estado" class="cartao" hidden></div>
+      <h2>Recebidos</h2>
+      <div id="recebidos" class="lista"></div>
+    </section>
+
+    <section id="tela-horarios" class="aba" hidden>
+      <h2>Horários</h2>
+      <p class="suave" id="horarios-resumo"></p>
+      <div class="atalhos" id="atalhos"></div>
+      <div id="horarios-campos" class="horarios"></div>
+      <button type="button" id="botao-mais-horario" class="discreto">+ horário</button>
+      <h3>Dias</h3>
+      <div id="dias" class="dias"></div>
+      <label class="campo">Pausar até (nada sai até esse dia)
+        <input id="pausar" type="date">
+      </label>
+      <button type="button" id="botao-salvar-horarios" class="principal">Salvar horários</button>
+      <p class="suave">Horário de Brasília (ou do país do canal). A nuvem passa a seguir em 1 a 2 minutos.</p>
+    </section>
+
+    <section id="tela-links" class="aba" hidden>
+      <h2>Postados</h2>
+      <div id="links" class="lista"></div>
+      <h2>Nuvem</h2>
+      <div id="rodadas" class="lista"></div>
+      <button type="button" id="botao-sair" class="perigo">Sair (apagar a chave deste celular)</button>
+    </section>
+
+    <p id="aviso" class="aviso" hidden></p>
+  </main>
+
+  <nav class="abas" id="abas" hidden>
+    <button type="button" data-aba="fila" class="ativa">Fila</button>
+    <button type="button" data-aba="enviar">Enviar</button>
+    <button type="button" data-aba="horarios">Horários</button>
+    <button type="button" data-aba="links">Links</button>
+  </nav>
+</body>
+</html>
+<!-- SPDX-License-Identifier: LicenseRef-PolyForm-Shield-1.0.0 -->
+<!-- Projeto Canais · Vinicius Freitas · github.com/VincFreitas/projeto-canais -->
