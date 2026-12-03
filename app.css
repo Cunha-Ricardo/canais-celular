@@ -71,10 +71,45 @@ textarea { resize: vertical; }
 .aviso { position: fixed; left: 16px; right: 16px; bottom: calc(84px + env(safe-area-inset-bottom)); margin: 0 auto; max-width: 600px;
   background: var(--texto); color: var(--fundo); padding: 12px 16px; border-radius: 14px; z-index: 3; }
 .aviso.erro { background: var(--erro); color: #fff; }
-.abas { position: fixed; left: 0; right: 0; bottom: 0; z-index: 2; display: grid; grid-template-columns: repeat(4, 1fr);
+.abas { position: fixed; left: 0; right: 0; bottom: 0; z-index: 2; display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px;
   padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); background: color-mix(in srgb, var(--cartao) 92%, transparent);
   backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-top: 1px solid var(--borda); }
-.abas button { background: none; color: var(--suave); font-size: .85rem; font-weight: 600; padding: 8px 0; }
+.abas button { background: none; color: var(--suave); font-size: .72rem; font-weight: 600; padding: 6px 0; border-radius: 14px;
+  display: grid; justify-items: center; gap: 2px; min-height: 52px; }
+.abas svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .abas button.ativa { color: var(--texto); background: color-mix(in srgb, var(--amarelo) 35%, transparent); }
 [hidden] { display: none !important; }
-.acoes button { padding: 6px 12px; min-height: 38px; font-size: .9rem; }
+.acoes button { padding: 6px 11px; min-height: 38px; font-size: .88rem; }
+
+/* 2026-12-03: aba Números, prévia do vídeo e acabamento */
+.titulo-aba { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin: 20px 0 8px; }
+.titulo-aba h2 { margin: 0; }
+.resumo { background: linear-gradient(135deg, color-mix(in srgb, var(--amarelo) 22%, var(--cartao)), var(--cartao) 70%); }
+.linha-item { display: flex; gap: 10px; align-items: flex-start; }
+.numero { flex: none; min-width: 26px; height: 26px; border-radius: 999px; display: grid; place-items: center; font-size: .78rem;
+  font-weight: 700; background: color-mix(in srgb, var(--texto) 8%, transparent); color: var(--suave); }
+.apagado .titulo-item { color: var(--suave); }
+.kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 10px; }
+.kpi { padding: 12px; }
+.kpi .rotulo, .grafico-cartao .rotulo, .dica .rotulo { font-size: .72rem; text-transform: uppercase; letter-spacing: .04em; color: var(--suave); }
+.kpi-valor { font-size: 1.35rem; font-weight: 800; line-height: 1.2; margin: 2px 0; overflow-wrap: anywhere; }
+.kpi .suave { font-size: .78rem; }
+.grafico-cartao { margin-bottom: 10px; }
+.barras { display: flex; align-items: flex-end; gap: 3px; height: 110px; margin: 10px 0 8px; }
+.barra { flex: 1; min-width: 3px; background: var(--amarelo); border-radius: 4px 4px 1px 1px; }
+.dica { border-left: 4px solid var(--amarelo); margin-bottom: 4px; }
+.alerta-cartao { background: var(--espera-fundo); color: var(--espera); font-size: .92rem; }
+.segmentos { display: inline-flex; gap: 4px; padding: 4px; border-radius: 999px; background: color-mix(in srgb, var(--texto) 7%, transparent); margin-bottom: 10px; }
+.segmentos button { background: none; color: var(--suave); padding: 6px 14px; min-height: 36px; font-size: .9rem; font-weight: 600; }
+.segmentos button.ativo { background: var(--cartao); color: var(--texto); box-shadow: var(--sombra); }
+.video { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 12px; align-items: start; padding: 10px; }
+.capa { width: 112px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 10px; background: var(--fundo); }
+.previa { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 12px; align-items: center; margin: -4px 0 12px; }
+.previa video { width: 84px; aspect-ratio: 9 / 16; object-fit: cover; border-radius: 10px; background: #000; }
+@media (max-width: 360px) {
+  .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .kpis .kpi:nth-child(3) { grid-column: span 2; }
+  .video { grid-template-columns: 88px minmax(0, 1fr); }
+  .capa { width: 88px; }
+  .abas button { font-size: .66rem; }
+}
