@@ -1,0 +1,478 @@
+// SPDX-License-Identifier: LicenseRef-PolyForm-Shield-1.0.0
+// Projeto Canais · Vinicius Freitas · github.com/VincFreitas/projeto-canais
+// App do celular: fala só com o repositório PRIVADO de fila, pela API do GitHub, com a chave do dono guardada neste
+// aparelho. Vídeo novo vai para entrada/<canal>/ e o workflow "celular" da nuvem confere e põe na fila
+// (darkops/celular.py). Todo texto que vem da fila entra na tela por textContent, nunca como HTML.
+"use strict";
+
+const API = "https://api.github.com";
+const FUSOS = {"pt-BR": "America/Sao_Paulo", "pt-PT": "Europe/Lisbon", "en-US": "America/New_York",
+  "en-GB": "Europe/London", "es-MX": "America/Mexico_City", "es-US": "America/New_York", "es-ES": "Europe/Madrid",
+  "fr-FR": "Europe/Paris", "de-DE": "Europe/Berlin", "it-IT": "Europe/Rome"};
+const DIAS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
+const PRESETS = {"1 por dia": ["19:00"], "2 por dia": ["12:00", "19:00"], "3 por dia": ["09:00", "13:00", "19:00"],
+  "4 por dia": ["09:00", "12:00", "16:00", "20:00"]};
+const TAMANHO_MAX = 95 * 1024 * 1024; // a API do GitHub aceita arquivos de até 100 MB
+
+const estado = {chave: localStorage.getItem("canais-chave") || "", repo: localStorage.getItem("canais-repo") || "",
+  canal: localStorage.getItem("canais-canal") || "", ramo: "main", perfil: null, fila: [], aba: "fila"};
+
+const $ = (id) => document.getElementById(id);
+function el(tag, props = {}, ...filhos) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === "classe") n.className = v; else if (k === "texto") n.textContent = v;
+    else if (k.startsWith("on")) n.addEventListener(k.slice(2), v); else n.setAttribute(k, v);
+  }
+  for (const f of filhos) if (f) n.append(f);
+  return n;
+}
+function aviso(texto, erro = false) {
+  const a = $("aviso");
+  a.textContent = texto; a.hidden = !texto; a.classList.toggle("erro", erro);
+  if (texto && !erro) setTimeout(() => { if (a.textContent === texto) a.hidden = true; }, 4000);
+}
+
+// ---------- GitHub ----------
+async function gh(metodo, caminho, corpo) {
+  const r = await fetch(caminho.startsWith("http") ? caminho : API + caminho, {
+    method: metodo, cache: "no-store",
+    headers: {"Authorization": "Bearer " + estado.chave, "Accept": "application/vnd.github+json",
+      "X-GitHub-Api-Version": "2022-11-28", ...(corpo ? {"Content-Type": "application/json"} : {})},
+    body: corpo ? JSON.stringify(corpo) : undefined});
+  if (r.status === 404) return null;
+  if (!r.ok) {
+    const t = await r.text();
+    const e = new Error(r.status === 401 ? "a chave não vale mais (crie outra e entre de novo)" :
+      r.status === 403 ? "a chave não tem permissão para isso" : `GitHub respondeu ${r.status}: ${t.slice(0, 160)}`);
+    e.status = r.status; throw e;
+  }
+  return r.status === 204 ? {} : r.json();
+}
+function deBase64(b64) {
+  const bin = atob(b64.replace(/\n/g, ""));
+  return new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
+}
+async function lerJson(caminho) {
+  const d = await gh("GET", `/repos/${estado.repo}/contents/${caminho}?ref=${estado.ramo}`);
+  if (!d || Array.isArray(d)) return null;
+  try { return JSON.parse(deBase64(d.content)); } catch { return null; }
+}
+async function listar(caminho) {
+  const d = await gh("GET", `/repos/${estado.repo}/contents/${caminho}?ref=${estado.ramo}`);
+  return Array.isArray(d) ? d : [];
+}
+// vários arquivos num commit só (texto em `conteudo` ou blob já enviado em `sha`); tenta de novo se a nuvem gravou junto
+async function gravar(arquivos, mensagem) {
+  for (let tentativa = 0; tentativa < 4; tentativa++) {
+    const ref = await gh("GET", `/repos/${estado.repo}/git/ref/heads/${estado.ramo}`);
+    const pai = await gh("GET", `/repos/${estado.repo}/git/commits/${ref.object.sha}`);
+    const arvore = await gh("POST", `/repos/${estado.repo}/git/trees`, {base_tree: pai.tree.sha,
+      tree: arquivos.map((a) => ({path: a.caminho, mode: "100644", type: "blob",
+        ...(a.sha ? {sha: a.sha} : {content: a.conteudo})}))});
+    const commit = await gh("POST", `/repos/${estado.repo}/git/commits`,
+      {message: mensagem, tree: arvore.sha, parents: [ref.object.sha]});
+    try {
+      await gh("PATCH", `/repos/${estado.repo}/git/refs/heads/${estado.ramo}`, {sha: commit.sha});
+      return;
+    } catch (e) {
+      if (e.status !== 422 || tentativa === 3) throw e;
+    }
+  }
+}
+const json = (d) => JSON.stringify(d, null, 2);
+
+// ---------- entrar ----------
+async function entrar() {
+  const chave = $("chave").value.trim();
+  $("erro-entrar").hidden = true;
+  if (!chave) return;
+  estado.chave = chave;
+  try {
+    await gh("GET", "/user/repos?per_page=1");
+    localStorage.setItem("canais-chave", chave);
+    $("chave").value = "";
+    await iniciar();
+  } catch (e) {
+    estado.chave = "";
+    $("erro-entrar").textContent = "Não deu: " + e.message; $("erro-entrar").hidden = false;
+  }
+}
+
+function mostrar(tela) {
+  for (const id of ["tela-entrar", "tela-escolher", "tela-fila", "tela-enviar", "tela-horarios", "tela-links"])
+    $(id).hidden = id !== tela;
+  const logado = tela.startsWith("tela-") && !["tela-entrar", "tela-escolher"].includes(tela);
+  $("abas").hidden = !logado; $("botao-atualizar").hidden = !logado;
+}
+
+function escolher(titulo, opcoes, aoEscolher) {
+  $("escolher-titulo").textContent = titulo;
+  const lista = $("escolher-lista"); lista.replaceChildren();
+  for (const o of opcoes)
+    lista.append(el("button", {type: "button", classe: "cartao opcao", texto: o.rotulo, onclick: () => aoEscolher(o.valor)}));
+  mostrar("tela-escolher");
+}
+
+async function iniciar() {
+  if (!estado.chave) return mostrar("tela-entrar");
+  try {
+    if (!estado.repo) {
+      const repos = (await gh("GET", "/user/repos?per_page=100&sort=updated")).filter((r) => r.private);
+      const filas = [];
+      for (const r of repos) {
+        const pasta = await gh("GET", `/repos/${r.full_name}/contents/perfis`);
+        if (Array.isArray(pasta)) filas.push(r.full_name);
+      }
+      if (!filas.length) throw new Error("a chave não enxerga nenhum repositório de fila (confira o repositório escolhido na chave)");
+      if (filas.length > 1)
+        return escolher("Qual repositório?", filas.map((f) => ({rotulo: f, valor: f})), (v) => {
+          estado.repo = v; localStorage.setItem("canais-repo", v); iniciar(); });
+      estado.repo = filas[0]; localStorage.setItem("canais-repo", filas[0]);
+    }
+    const repo = await gh("GET", `/repos/${estado.repo}`);
+    if (!repo) { localStorage.removeItem("canais-repo"); estado.repo = ""; return iniciar(); }
+    estado.ramo = repo.default_branch || "main";
+    if (!estado.canal) {
+      const canais = (await listar("perfis")).filter((d) => d.type === "dir");
+      const opcoes = [];
+      for (const c of canais) {
+        const p = await lerJson(`perfis/${c.name}/perfil.json`);
+        if (p) opcoes.push({rotulo: p.nome || c.name, valor: c.name});
+      }
+      if (opcoes.length > 1)
+        return escolher("Qual canal?", opcoes, (v) => { estado.canal = v; localStorage.setItem("canais-canal", v); iniciar(); });
+      if (!opcoes.length) throw new Error("nenhum canal na nuvem ainda");
+      estado.canal = opcoes[0].valor; localStorage.setItem("canais-canal", estado.canal);
+    }
+    await carregar();
+    abrirAba(estado.aba);
+  } catch (e) {
+    if (e.status === 401) { sair(); return; }
+    mostrar("tela-entrar"); $("erro-entrar").textContent = "Não deu: " + e.message; $("erro-entrar").hidden = false;
+  }
+}
+
+function sair() {
+  for (const k of ["canais-chave", "canais-repo", "canais-canal"]) localStorage.removeItem(k);
+  Object.assign(estado, {chave: "", repo: "", canal: "", perfil: null, fila: []});
+  mostrar("tela-entrar");
+}
+
+// ---------- dados do canal ----------
+const base = () => `perfis/${estado.canal}`;
+
+async function carregar() {
+  aviso("Carregando…");
+  estado.perfil = await lerJson(`${base()}/perfil.json`) || {};
+  $("canal-nome").textContent = estado.perfil.nome || estado.canal;
+  const arquivos = (await listar(`${base()}/fila`)).filter((a) => a.name.endsWith(".json"));
+  estado.fila = (await Promise.all(arquivos.map(async (a) => ({nome: a.name, dados: await lerJson(`${base()}/fila/${a.name}`)}))))
+    .filter((i) => i.dados);
+  estado.slots = await lerJson(`${base()}/controle/slots.json`) || {};
+  estado.publicados = await lerJson(`${base()}/controle/estado.json`) || {};
+  estado.recebidos = (await lerJson(`${base()}/controle/celular.json`) || {}).recebidos || [];
+  estado.titulos = await lerJson(`${base()}/controle/postados.json`) || {};
+  aviso("");
+  desenharTudo();
+}
+
+function desenharTudo() { desenharFila(); desenharEnviar(); desenharHorarios(); desenharLinks(); }
+
+// ---------- agenda (o mesmo de darkops/agenda.py) ----------
+const horarios = (p) => {
+  const hs = [...new Set((p.horarios || []).map(String).filter((h) => /^\d{1,2}:\d{2}$/.test(h))
+    .map((h) => h.padStart(5, "0")))].sort();
+  return hs.length ? hs : ["12:00", "19:00"];
+};
+const diasDoCanal = (p) => Array.isArray(p.dias_postagem) ? p.dias_postagem.map(Number) : [0, 1, 2, 3, 4, 5, 6];
+const fuso = (p) => FUSOS[p.mercado] || "America/Sao_Paulo";
+function agoraNoFuso(tz) {
+  const partes = Object.fromEntries(new Intl.DateTimeFormat("en-CA", {timeZone: tz, year: "numeric", month: "2-digit",
+    day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23"}).formatToParts(new Date()).map((x) => [x.type, x.value]));
+  return `${partes.year}-${partes.month}-${partes.day} ${partes.hour}:${partes.minute}`;
+}
+function proximos(p, quantidade) {
+  const agora = agoraNoFuso(fuso(p));
+  const [a, m, d] = agora.slice(0, 10).split("-").map(Number);
+  const saida = [], dias = diasDoCanal(p), pausa = /^\d{4}-\d{2}-\d{2}$/.test(p.pausar_ate || "") ? p.pausar_ate : "";
+  for (let n = 0; n < 60 && saida.length < quantidade; n++) {
+    const dia = new Date(Date.UTC(a, m - 1, d + n, 12));
+    const iso = dia.toISOString().slice(0, 10);
+    if (!dias.includes((dia.getUTCDay() + 6) % 7) || (pausa && iso <= pausa)) continue;
+    for (const h of horarios(p)) {
+      const momento = `${iso} ${h}`;
+      if (momento > agora && saida.length < quantidade) saida.push(momento);
+    }
+  }
+  return saida;
+}
+function quandoLegivel(momento) {
+  const [data, hora] = momento.split(" ");
+  const dia = new Date(data + "T12:00:00Z");
+  const hoje = agoraNoFuso(fuso(estado.perfil)).slice(0, 10);
+  const amanha = new Date(Date.parse(hoje + "T12:00:00Z") + 864e5).toISOString().slice(0, 10);
+  const nome = data === hoje ? "hoje" : data === amanha ? "amanhã" :
+    `${DIAS[(dia.getUTCDay() + 6) % 7].toLowerCase()} ${data.slice(8, 10)}/${data.slice(5, 7)}`;
+  return `${nome} ${hora}`;
+}
+const posicao = (d) => Number.isFinite(Number(d.posicao)) && d.posicao !== null && d.posicao !== undefined ? Number(d.posicao) : Infinity;
+const agendado = (d) => /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(d.agendado_para || "") ? d.agendado_para : "";
+function ordemDeSaida() {
+  return [...estado.fila].sort((x, y) => (agendado(x.dados) || "9") .localeCompare(agendado(y.dados) || "9") ||
+    posicao(x.dados) - posicao(y.dados) || x.nome.localeCompare(y.nome));
+}
+function previsao() {
+  // como agenda.escolher, sem o rodízio de assunto: agendados na hora deles, depois a ordem do dono e a da fila
+  const restantes = ordemDeSaida().filter((i) => i.dados.aprovado === true);
+  const quando = {};
+  for (const momento of proximos(estado.perfil, 40)) {
+    let i = restantes.findIndex((r) => agendado(r.dados) && agendado(r.dados) <= momento);
+    if (i < 0) i = restantes.findIndex((r) => !agendado(r.dados));
+    if (i < 0) continue;
+    quando[restantes[i].nome] = momento;
+    restantes.splice(i, 1);
+    if (!restantes.length) break;
+  }
+  return quando;
+}
+const tituloDe = (d) => ((d.metadados || {}).youtube_shorts || {}).titulo || d.titulo || d.slug || "(sem título)";
+
+// ---------- Fila ----------
+function desenharFila() {
+  const quando = previsao();
+  const ordem = ordemDeSaida();
+  const marcas = {};
+  for (const i of ordem) { const s = (i.dados.pronto || {}).sha256; if (s) marcas[s] = (marcas[s] || 0) + 1; }
+  const aprovados = ordem.filter((i) => i.dados.aprovado === true);
+  $("fila-contagem").textContent = `· ${aprovados.length} aprovados de ${ordem.length}`;
+  const proximo = ordem.find((i) => quando[i.nome] && Object.values(quando).sort()[0] === quando[i.nome]);
+  const fim = Object.values(quando).sort().pop();
+  const resumo = $("resumo"); resumo.replaceChildren(
+    el("div", {classe: "rotulo", texto: "Próximo post"}),
+    el("div", {classe: "grande", texto: proximo ? `${quandoLegivel(quando[proximo.nome])} · ${tituloDe(proximo.dados)}` : "nada aprovado na fila"}),
+    el("div", {classe: "suave", texto: fim ? `A fila aprovada vai até ${quandoLegivel(fim)}.` : "Aprove vídeos para eles saírem."}));
+  const lista = $("fila-lista"); lista.replaceChildren();
+  ordem.forEach((item, indice) => {
+    const d = item.dados;
+    const etiquetas = el("div", {classe: "etiquetas"},
+      el("span", {classe: d.aprovado ? "etiqueta ok" : "etiqueta espera", texto: d.aprovado ? "aprovado" : "esperando aprovação"}),
+      d.duracao_s ? el("span", {classe: "etiqueta", texto: `${Math.round(d.duracao_s)} s`}) : null,
+      quando[item.nome] ? el("span", {classe: "etiqueta quando", texto: "sai " + quandoLegivel(quando[item.nome])}) : null,
+      agendado(d) ? el("span", {classe: "etiqueta", texto: "agendado " + quandoLegivel(agendado(d))}) : null,
+      marcas[(d.pronto || {}).sha256] > 1 ? el("span", {classe: "etiqueta alerta", texto: "repetido"}) : null);
+    const acoes = el("div", {classe: "acoes"},
+      el("button", {type: "button", classe: d.aprovado ? "discreto" : "principal pequeno",
+        texto: d.aprovado ? "Tirar aprovação" : "Aprovar", onclick: () => mudarAprovacao(item, !d.aprovado)}),
+      el("button", {type: "button", classe: "discreto", texto: "↑", "aria-label": "Subir", onclick: () => mover(indice, -1)}),
+      el("button", {type: "button", classe: "discreto", texto: "↓", "aria-label": "Descer", onclick: () => mover(indice, 1)}),
+      el("button", {type: "button", classe: "discreto", texto: "Primeiro", onclick: () => mover(indice, -indice)}),
+      el("button", {type: "button", classe: "discreto", texto: "Título", onclick: () => editarTitulo(item)}));
+    lista.append(el("div", {classe: "cartao item"}, el("div", {classe: "titulo-item", texto: tituloDe(d)}), etiquetas, acoes));
+  });
+  if (!ordem.length) lista.append(el("p", {classe: "suave", texto: "A fila está vazia. Envie um vídeo na aba Enviar."}));
+}
+
+async function salvarFila(itens, mensagem) {
+  aviso("Salvando…");
+  try {
+    await gravar(itens.map((i) => ({caminho: `${base()}/fila/${i.nome}`, conteudo: json(i.dados)})), mensagem);
+    aviso("Salvo. A nuvem já segue a mudança.");
+  } catch (e) { aviso("Não salvou: " + e.message, true); await carregar(); return; }
+  desenharFila();
+}
+async function mudarAprovacao(item, valor) {
+  if (!valor && !confirm(`Tirar a aprovação de "${tituloDe(item.dados)}"? Ele não sai até aprovar de novo.`)) return;
+  item.dados.aprovado = valor;
+  await salvarFila([item], `celular: ${valor ? "aprovar" : "tirar aprovação de"} ${item.nome}`);
+}
+async function mover(indice, passo) {
+  const ordem = ordemDeSaida().filter((i) => !agendado(i.dados));
+  const atual = ordemDeSaida()[indice];
+  const de = ordem.indexOf(atual);
+  if (de < 0) return aviso("Esse vídeo está agendado: a hora dele já está marcada.", true);
+  const para = Math.max(0, Math.min(ordem.length - 1, de + passo));
+  if (para === de) return;
+  ordem.splice(para, 0, ordem.splice(de, 1)[0]);
+  const mudados = [];
+  ordem.forEach((i, n) => { if (i.dados.posicao !== n + 1) { i.dados.posicao = n + 1; mudados.push(i); } });
+  await salvarFila(mudados, "celular: ordem da fila");
+}
+async function editarTitulo(item) {
+  const atual = tituloDe(item.dados);
+  const novo = (prompt("Título do YouTube (até 100 letras):", atual) || "").trim().slice(0, 100);
+  if (!novo || novo === atual) return;
+  item.dados.titulo = novo;
+  item.dados.metadados = item.dados.metadados || {};
+  item.dados.metadados.youtube_shorts = {...(item.dados.metadados.youtube_shorts || {}), titulo: novo};
+  await salvarFila([item], `celular: título de ${item.nome}`);
+}
+
+// ---------- Enviar ----------
+function desenharEnviar() {
+  const regras = estado.perfil.regras_serie;
+  $("regras").hidden = !regras;
+  if (regras) $("regras").replaceChildren(el("div", {classe: "rotulo", texto: "Regras da série"}), el("div", {texto: regras}));
+  const lista = $("recebidos"); lista.replaceChildren();
+  for (const r of estado.recebidos.slice(0, 10))
+    lista.append(el("div", {classe: "cartao item"},
+      el("div", {classe: "titulo-item", texto: r.titulo || r.arquivo || "vídeo"}),
+      el("div", {classe: r.ok ? "ok-texto" : "erro", texto: r.ok ? `na fila${r.aprovado ? ", aprovado" : ", esperando aprovação"} · ${r.quando}` : `recusado: ${r.motivo}`})));
+  if (!estado.recebidos.length) lista.append(el("p", {classe: "suave", texto: "Nada enviado pelo celular ainda."}));
+}
+
+function lerBase64(arquivo) {
+  return new Promise((ok, falha) => {
+    const leitor = new FileReader();
+    leitor.onload = () => ok(String(leitor.result).split(",", 2)[1]);
+    leitor.onerror = () => falha(new Error("não consegui ler o vídeo do celular"));
+    leitor.readAsDataURL(arquivo);
+  });
+}
+function enviarBlob(b64, progresso) {
+  // XMLHttpRequest porque o fetch não mostra o andamento do envio
+  return new Promise((ok, falha) => {
+    const x = new XMLHttpRequest();
+    x.open("POST", `${API}/repos/${estado.repo}/git/blobs`);
+    x.setRequestHeader("Authorization", "Bearer " + estado.chave);
+    x.setRequestHeader("Accept", "application/vnd.github+json");
+    x.setRequestHeader("Content-Type", "application/json");
+    x.upload.onprogress = (e) => e.lengthComputable && progresso(e.loaded / e.total);
+    x.onload = () => x.status === 201 ? ok(JSON.parse(x.responseText).sha) :
+      falha(new Error(x.status === 403 ? "a chave não tem permissão de escrever" : `GitHub respondeu ${x.status}`));
+    x.onerror = () => falha(new Error("a internet caiu no meio do envio"));
+    x.send(JSON.stringify({content: b64, encoding: "base64"}));
+  });
+}
+async function enviar() {
+  const arquivo = $("video").files[0];
+  const titulo = $("titulo").value.trim();
+  const caixa = $("envio-estado");
+  const mostrarEstado = (texto, erro = false) => { caixa.hidden = false; caixa.textContent = texto; caixa.classList.toggle("erro", erro); };
+  if (!arquivo) return mostrarEstado("Escolha o vídeo.", true);
+  if (!titulo) return mostrarEstado("Escreva o título.", true);
+  if (arquivo.size > TAMANHO_MAX) return mostrarEstado("O vídeo passa de 95 MB. Exporte em 1080p para ficar menor.", true);
+  $("botao-enviar").disabled = true;
+  try {
+    mostrarEstado("Lendo o vídeo…");
+    const b64 = await lerBase64(arquivo);
+    const sha = await enviarBlob(b64, (f) => mostrarEstado(`Enviando… ${Math.round(f * 100)}%`));
+    mostrarEstado("Guardando na nuvem…");
+    const id = new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14) + "-" + Math.random().toString(36).slice(2, 6);
+    const ext = /\.mov$/i.test(arquivo.name) ? "mov" : "mp4";
+    await gravar([
+      {caminho: `entrada/${estado.canal}/${id}.${ext}`, sha},
+      {caminho: `entrada/${estado.canal}/${id}.json`, conteudo: json({titulo, descricao: $("descricao").value.trim(),
+        aprovar: $("aprovar").checked, arquivo: arquivo.name, enviado_em: new Date().toISOString()})},
+    ], `celular: vídeo novo (${titulo.slice(0, 60)})`);
+    $("video").value = ""; $("titulo").value = ""; $("descricao").value = ""; contarTitulo();
+    mostrarEstado("Enviado! A nuvem confere o vídeo e põe na fila em 1 a 2 minutos. O resultado aparece em Recebidos.");
+    esperarRecebido(id);
+  } catch (e) {
+    mostrarEstado("Não enviou: " + e.message, true);
+  } finally { $("botao-enviar").disabled = false; }
+}
+async function esperarRecebido(id, tentativa = 0) {
+  if (tentativa > 20) return;
+  setTimeout(async () => {
+    const antes = estado.recebidos.length ? estado.recebidos[0].quando + estado.recebidos[0].titulo : "";
+    const novos = (await lerJson(`${base()}/controle/celular.json`) || {}).recebidos || [];
+    const agora = novos.length ? novos[0].quando + novos[0].titulo : "";
+    if (agora && agora !== antes) { await carregar(); aviso(novos[0].ok ? "Vídeo na fila!" : "Vídeo recusado: " + novos[0].motivo, !novos[0].ok); }
+    else esperarRecebido(id, tentativa + 1);
+  }, 15000);
+}
+function contarTitulo() { $("titulo-conta").textContent = `${$("titulo").value.length}/100`; }
+
+// ---------- Horários ----------
+let rascunho = null;
+function desenharHorarios() {
+  const p = estado.perfil;
+  rascunho = {horarios: horarios(p), dias: diasDoCanal(p), pausar: p.pausar_ate || ""};
+  const quando = rascunho.dias.length === 7 ? "todo dia" : rascunho.dias.map((d) => DIAS[d]).join(", ");
+  $("horarios-resumo").textContent = `Agora: ${rascunho.horarios.length} por dia (${rascunho.horarios.join(", ")}), ${quando}.`;
+  const atalhos = $("atalhos"); atalhos.replaceChildren();
+  for (const [nome, hs] of Object.entries(PRESETS))
+    atalhos.append(el("button", {type: "button", classe: "discreto", texto: nome, onclick: () => { rascunho.horarios = [...hs]; campos(); }}));
+  campos();
+  const dias = $("dias"); dias.replaceChildren();
+  DIAS.forEach((nome, i) => {
+    const caixa = el("input", {type: "checkbox"}); caixa.checked = rascunho.dias.includes(i);
+    caixa.addEventListener("change", () => { rascunho.dias = DIAS.map((_, j) => j).filter((j) => dias.querySelectorAll("input")[j].checked); });
+    dias.append(el("label", {classe: "dia"}, caixa, document.createTextNode(nome)));
+  });
+  $("pausar").value = rascunho.pausar;
+}
+function campos() {
+  const caixa = $("horarios-campos"); caixa.replaceChildren();
+  rascunho.horarios.forEach((h, i) => {
+    const campo = el("input", {type: "time", value: h});
+    campo.addEventListener("change", () => { rascunho.horarios[i] = campo.value; });
+    caixa.append(el("div", {classe: "horario"}, campo,
+      el("button", {type: "button", classe: "discreto", texto: "Tirar", onclick: () => { rascunho.horarios.splice(i, 1); campos(); }})));
+  });
+}
+async function salvarHorarios() {
+  const hs = [...new Set(rascunho.horarios.filter((h) => /^\d{2}:\d{2}$/.test(h)))].sort().slice(0, 8);
+  if (!hs.length) return aviso("Deixe pelo menos um horário.", true);
+  if (!rascunho.dias.length) return aviso("Marque pelo menos um dia.", true);
+  const p = {...estado.perfil, horarios: hs, dias_postagem: rascunho.dias};
+  const pausa = $("pausar").value;
+  if (pausa) p.pausar_ate = pausa; else delete p.pausar_ate;
+  aviso("Salvando…");
+  try {
+    await gravar([{caminho: `${base()}/perfil.json`, conteudo: json(p) + "\n"}], "celular: horários");
+    estado.perfil = p; desenharHorarios(); desenharFila();
+    aviso("Horários salvos. A nuvem passa a seguir em 1 a 2 minutos.");
+  } catch (e) { aviso("Não salvou: " + e.message, true); }
+}
+
+// ---------- Links ----------
+async function desenharLinks() {
+  const lista = $("links"); lista.replaceChildren();
+  const porSlug = {};
+  for (const [quando, s] of Object.entries(estado.slots || {})) porSlug[s.slug] = quando;
+  const itens = Object.entries(estado.publicados || {}).filter(([, ids]) => ids && ids.youtube)
+    .map(([slug, ids]) => ({slug, id: ids.youtube, quando: porSlug[slug] || ""}))
+    .sort((a, b) => b.quando.localeCompare(a.quando));
+  for (const i of itens.slice(0, 30)) {
+    const nome = estado.titulos[i.slug] || i.slug.replace(/-/g, " ");
+    lista.append(el("a", {classe: "cartao item link", href: `https://youtu.be/${encodeURIComponent(i.id)}`, target: "_blank", rel: "noopener noreferrer"},
+      el("div", {classe: "titulo-item", texto: nome.charAt(0).toUpperCase() + nome.slice(1)}),
+      el("div", {classe: "suave", texto: (i.quando ? quandoLegivel(i.quando) + " · " : "") + "youtu.be/" + i.id})));
+  }
+  if (!itens.length) lista.append(el("p", {classe: "suave", texto: "Nenhum vídeo postado ainda."}));
+  const rodadas = $("rodadas"); rodadas.replaceChildren();
+  try {
+    const r = await gh("GET", `/repos/${estado.repo}/actions/runs?per_page=6`);
+    for (const run of (r && r.workflow_runs) || []) {
+      const ok = run.conclusion === "success", rodando = run.status !== "completed";
+      const quando = new Date(run.created_at).toLocaleString("pt-BR", {dateStyle: "short", timeStyle: "short"});
+      rodadas.append(el("div", {classe: "cartao item"},
+        el("div", {classe: "titulo-item", texto: `${run.name} · ${run.event === "schedule" ? "agenda" : run.event === "push" ? "celular" : "chamada"}`}),
+        el("div", {classe: rodando ? "suave" : ok ? "ok-texto" : "erro", texto: `${rodando ? "rodando" : ok ? "deu certo" : "falhou"} · ${quando}`})));
+    }
+  } catch { rodadas.append(el("p", {classe: "suave", texto: "Para ver as rodadas, a chave precisa de Actions: Read-only."})); }
+}
+
+// ---------- abas ----------
+function abrirAba(aba) {
+  estado.aba = aba;
+  mostrar("tela-" + aba);
+  for (const b of $("abas").querySelectorAll("button")) b.classList.toggle("ativa", b.dataset.aba === aba);
+  window.scrollTo(0, 0);
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  $("botao-entrar").addEventListener("click", entrar);
+  $("chave").addEventListener("keydown", (e) => { if (e.key === "Enter") entrar(); });
+  $("botao-enviar").addEventListener("click", enviar);
+  $("titulo").addEventListener("input", contarTitulo);
+  $("botao-salvar-horarios").addEventListener("click", salvarHorarios);
+  $("botao-mais-horario").addEventListener("click", () => { if (rascunho.horarios.length < 8) { rascunho.horarios.push("12:00"); campos(); } });
+  $("botao-sair").addEventListener("click", () => { if (confirm("Apagar a chave deste celular?")) sair(); });
+  $("botao-atualizar").addEventListener("click", () => carregar().catch((e) => aviso(e.message, true)));
+  for (const b of $("abas").querySelectorAll("button")) b.addEventListener("click", () => abrirAba(b.dataset.aba));
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && estado.perfil) carregar().catch(() => {}); });
+  iniciar();
+});
