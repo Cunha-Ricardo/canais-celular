@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-PolyForm-Shield-1.0.0
 // Projeto Canais · Vinicius Freitas · github.com/VincFreitas/projeto-canais
 // App do celular: fala só com o repositório PRIVADO de fila, pela API do GitHub, com a chave do dono guardada neste
-// aparelho. Vídeo novo vai para entrada/<canal>/ e o workflow "celular" da nuvem confere e põe na fila
+// aparelho. Vídeo novo vai num ramo entrada/<canal>-<id> e o workflow "celular" da nuvem confere e põe na fila
 // (darkops/celular.py). Todo texto que vem da fila entra na tela por textContent, nunca como HTML.
 "use strict";
 
@@ -75,15 +75,24 @@ async function listar(caminho) {
   return Array.isArray(d) ? d : [];
 }
 // vários arquivos num commit só (texto em `conteudo` ou blob já enviado em `sha`); tenta de novo se a nuvem gravou junto
+async function montarCommit(arquivos, mensagem) {
+  const ref = await gh("GET", `/repos/${estado.repo}/git/ref/heads/${estado.ramo}`);
+  const pai = await gh("GET", `/repos/${estado.repo}/git/commits/${ref.object.sha}`);
+  const arvore = await gh("POST", `/repos/${estado.repo}/git/trees`, {base_tree: pai.tree.sha,
+    tree: arquivos.map((a) => ({path: a.caminho, mode: "100644", type: "blob",
+      ...(a.sha ? {sha: a.sha} : {content: a.conteudo})}))});
+  return gh("POST", `/repos/${estado.repo}/git/commits`,
+    {message: mensagem, tree: arvore.sha, parents: [ref.object.sha]});
+}
+// o vídeo vai num ramo só dele (entrada/<canal>-<id>): a nuvem guarda na release e apaga o ramo, e o vídeo não fica
+// para sempre no histórico do main (com 10 vídeos por dia, o repositório crescia uns 60 MB por dia)
+async function gravarNoRamo(arquivos, mensagem, ramo) {
+  const commit = await montarCommit(arquivos, mensagem);
+  await gh("POST", `/repos/${estado.repo}/git/refs`, {ref: `refs/heads/${ramo}`, sha: commit.sha});
+}
 async function gravar(arquivos, mensagem) {
   for (let tentativa = 0; tentativa < 4; tentativa++) {
-    const ref = await gh("GET", `/repos/${estado.repo}/git/ref/heads/${estado.ramo}`);
-    const pai = await gh("GET", `/repos/${estado.repo}/git/commits/${ref.object.sha}`);
-    const arvore = await gh("POST", `/repos/${estado.repo}/git/trees`, {base_tree: pai.tree.sha,
-      tree: arquivos.map((a) => ({path: a.caminho, mode: "100644", type: "blob",
-        ...(a.sha ? {sha: a.sha} : {content: a.conteudo})}))});
-    const commit = await gh("POST", `/repos/${estado.repo}/git/commits`,
-      {message: mensagem, tree: arvore.sha, parents: [ref.object.sha]});
+    const commit = await montarCommit(arquivos, mensagem);
     try {
       await gh("PATCH", `/repos/${estado.repo}/git/refs/heads/${estado.ramo}`, {sha: commit.sha});
       return;
@@ -384,11 +393,11 @@ async function enviar() {
     mostrarEstado("Guardando na nuvem…");
     const id = new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14) + "-" + Math.random().toString(36).slice(2, 6);
     const ext = /\.mov$/i.test(arquivo.name) ? "mov" : "mp4";
-    await gravar([
+    await gravarNoRamo([
       {caminho: `entrada/${estado.canal}/${id}.${ext}`, sha},
       {caminho: `entrada/${estado.canal}/${id}.json`, conteudo: json({titulo, descricao: $("descricao").value.trim(),
         aprovar: $("aprovar").checked, arquivo: arquivo.name, enviado_em: new Date().toISOString()})},
-    ], `celular: vídeo novo (${titulo.slice(0, 60)})`);
+    ], `celular: vídeo novo (${titulo.slice(0, 60)})`, `entrada/${estado.canal}-${id}`);
     $("video").value = ""; $("titulo").value = ""; $("descricao").value = ""; contarTitulo(); mostrarPrevia();
     mostrarEstado("Enviado! A nuvem confere o vídeo e põe na fila em 1 a 2 minutos. O resultado aparece em Recebidos.");
     esperarRecebido(id);
