@@ -35,11 +35,20 @@ function aviso(texto, erro = false) {
 
 // ---------- GitHub ----------
 async function gh(metodo, caminho, corpo) {
-  const r = await fetch(caminho.startsWith("http") ? caminho : API + caminho, {
-    method: metodo, cache: "no-store",
+  let url = caminho.startsWith("http") ? caminho : API + caminho;
+  // sem `cache: "no-store"`: o Safari do iPhone manda Cache-Control junto e o GitHub recusa o pedido (CORS);
+  // o número no fim do endereço evita a resposta guardada de até 60 s
+  if (metodo === "GET") url += (url.includes("?") ? "&" : "?") + "_=" + Date.now();
+  let r;
+  try {
+    r = await fetch(url, {
+    method: metodo,
     headers: {"Authorization": "Bearer " + estado.chave, "Accept": "application/vnd.github+json",
       "X-GitHub-Api-Version": "2022-11-28", ...(corpo ? {"Content-Type": "application/json"} : {})},
     body: corpo ? JSON.stringify(corpo) : undefined});
+  } catch (e) {
+    throw new Error(`sem resposta do GitHub (${e.message}). Confira a internet e tente de novo`);
+  }
   if (r.status === 404) return null;
   if (!r.ok) {
     const t = await r.text();
@@ -95,7 +104,8 @@ async function entrar() {
     await iniciar();
   } catch (e) {
     estado.chave = "";
-    $("erro-entrar").textContent = "Não deu: " + e.message; $("erro-entrar").hidden = false;
+    $("erro-entrar").textContent = "Não deu: " + e.message + (e.status === 401 ?
+      ". Copie a chave inteira (começa com github_pat_) e cole de novo." : ""); $("erro-entrar").hidden = false;
   }
 }
 
