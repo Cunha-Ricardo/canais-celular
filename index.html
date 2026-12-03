@@ -19,8 +19,9 @@
 </head>
 <body>
   <header class="topo">
-    <div class="marca"><img src="icone-192.png" alt="" width="32" height="32"><span id="canal-nome">Canais</span></div>
-    <button type="button" id="botao-atualizar" class="discreto" hidden>Atualizar</button>
+    <div class="marca"><img src="icone-192.png" alt="" width="36" height="36">
+      <div class="marca-textos"><span id="canal-nome" class="marca-nome">Canais</span><span class="marca-sub">Projeto Canais</span></div></div>
+    <button type="button" id="botao-atualizar" class="icone-botao" aria-label="Atualizar" title="Atualizar" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg></button>
   </header>
 
   <main>
@@ -49,30 +50,32 @@
     </section>
 
     <section id="tela-fila" class="aba" hidden>
-      <div id="resumo" class="cartao resumo"></div>
+      <div id="resumo" class="hero"></div>
       <div class="titulo-aba"><h2>Fila</h2><span id="fila-contagem" class="suave"></span></div>
-      <p class="suave">A ordem abaixo é a de saída. Só sai o que estiver aprovado.</p>
+      <p class="suave">Na ordem de saída. Só sai o que estiver aprovado; ↑ ↓ mudam a vez e ⤒ põe em primeiro.</p>
       <div id="fila-lista" class="lista"></div>
     </section>
 
     <section id="tela-enviar" class="aba" hidden>
       <h2>Enviar vídeo</h2>
-      <div id="regras" class="cartao regras" hidden></div>
-      <label class="campo">Vídeo (vertical 9:16, de 30 a 45 s é o que mais funciona)
-        <input id="video" type="file" accept="video/mp4,video/quicktime,video/*">
+      <details id="regras" class="cartao regras" hidden><summary>Regras da série</summary><div id="regras-texto" class="regras-texto"></div></details>
+      <label class="arquivo">
+        <input id="video" type="file" accept="video/mp4,video/quicktime,video/*" aria-label="Escolher o vídeo">
+        <span class="arquivo-icone"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="13" height="14" rx="2"/><path d="M16 10l5-3v10l-5-3"/></svg></span>
+        <span class="arquivo-texto"><b id="arquivo-nome">Escolher vídeo</b><small>vertical 9:16 · de 30 a 40 s funciona melhor · até 95 MB</small></span>
       </label>
       <div id="previa" class="previa" hidden>
         <video id="previa-video" muted playsinline preload="metadata"></video>
         <div><div id="previa-nome" class="titulo-item"></div><div id="previa-info" class="etiquetas"></div></div>
       </div>
-      <label class="campo">Título do YouTube <span id="titulo-conta" class="suave">0/100</span>
+      <label class="campo"><span class="campo-topo">Título do YouTube <span id="titulo-conta" class="suave">0/100</span></span>
         <input id="titulo" type="text" maxlength="100" placeholder="Ex.: O Léo apagou o banco sem querer">
       </label>
       <label class="campo">Descrição
         <textarea id="descricao" rows="5" maxlength="4900" placeholder="O que o vídeo explica. Hashtags no fim, como #Shorts #programacao"></textarea>
       </label>
-      <label class="marcar"><input id="aprovar" type="checkbox" checked> Aprovar para postar (entra na fila na vez dele)</label>
-      <button type="button" id="botao-enviar" class="principal">Enviar</button>
+      <label class="marcar"><span>Aprovar para postar<br><span class="suave">entra na fila na vez dele</span></span><input id="aprovar" type="checkbox" checked></label>
+      <button type="button" id="botao-enviar" class="principal">Enviar vídeo</button>
       <div id="envio-estado" class="cartao" hidden></div>
       <h2>Recebidos</h2>
       <div id="recebidos" class="lista"></div>
@@ -97,8 +100,8 @@
       <h2>Horários</h2>
       <p class="suave" id="horarios-resumo"></p>
       <div class="atalhos" id="atalhos"></div>
-      <div id="horarios-campos" class="horarios"></div>
-      <button type="button" id="botao-mais-horario" class="discreto">+ horário</button>
+      <div id="horarios-campos" class="cartao horarios"></div>
+      <button type="button" id="botao-mais-horario" class="discreto mais">+ horário</button>
       <h3>Dias</h3>
       <div id="dias" class="dias"></div>
       <label class="campo">Pausar até (nada sai até esse dia)
