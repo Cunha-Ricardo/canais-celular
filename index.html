@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src https://api.github.com; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://i.ytimg.com; media-src blob:; connect-src https://api.github.com; manifest-src 'self'; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <meta name="theme-color" content="#ffc400">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -50,7 +50,7 @@
 
     <section id="tela-fila" class="aba" hidden>
       <div id="resumo" class="cartao resumo"></div>
-      <h2>Fila <span id="fila-contagem" class="suave"></span></h2>
+      <div class="titulo-aba"><h2>Fila</h2><span id="fila-contagem" class="suave"></span></div>
       <p class="suave">A ordem abaixo é a de saída. Só sai o que estiver aprovado.</p>
       <div id="fila-lista" class="lista"></div>
     </section>
@@ -58,9 +58,13 @@
     <section id="tela-enviar" class="aba" hidden>
       <h2>Enviar vídeo</h2>
       <div id="regras" class="cartao regras" hidden></div>
-      <label class="campo">Vídeo (vertical 9:16, até 3 min)
+      <label class="campo">Vídeo (vertical 9:16, de 30 a 45 s é o que mais funciona)
         <input id="video" type="file" accept="video/mp4,video/quicktime,video/*">
       </label>
+      <div id="previa" class="previa" hidden>
+        <video id="previa-video" muted playsinline preload="metadata"></video>
+        <div><div id="previa-nome" class="titulo-item"></div><div id="previa-info" class="etiquetas"></div></div>
+      </div>
       <label class="campo">Título do YouTube <span id="titulo-conta" class="suave">0/100</span>
         <input id="titulo" type="text" maxlength="100" placeholder="Ex.: O Léo apagou o banco sem querer">
       </label>
@@ -72,6 +76,21 @@
       <div id="envio-estado" class="cartao" hidden></div>
       <h2>Recebidos</h2>
       <div id="recebidos" class="lista"></div>
+    </section>
+
+    <section id="tela-numeros" class="aba" hidden>
+      <div class="titulo-aba"><h2>Números</h2><span id="numeros-quando" class="suave"></span></div>
+      <p id="numeros-aviso" class="cartao alerta-cartao" hidden></p>
+      <div id="numeros-kpis" class="kpis"></div>
+      <div id="numeros-grafico" class="cartao grafico-cartao"></div>
+      <div id="numeros-dica" class="cartao dica" hidden></div>
+      <h2>Vídeos</h2>
+      <div class="segmentos" id="numeros-ordem">
+        <button type="button" data-ordem="recentes" class="ativo">Recentes</button>
+        <button type="button" data-ordem="views">Mais vistos</button>
+      </div>
+      <div id="numeros-videos" class="lista"></div>
+      <p class="suave">Visualizações, curtidas e comentários quase na hora. Retenção e números por dia chegam com uns 2 dias de atraso (é o YouTube). "Visualizados x deslizados" só existe no app YouTube Studio.</p>
     </section>
 
     <section id="tela-horarios" class="aba" hidden>
@@ -101,10 +120,11 @@
   </main>
 
   <nav class="abas" id="abas" hidden>
-    <button type="button" data-aba="fila" class="ativa">Fila</button>
-    <button type="button" data-aba="enviar">Enviar</button>
-    <button type="button" data-aba="horarios">Horários</button>
-    <button type="button" data-aba="links">Links</button>
+    <button type="button" data-aba="fila" class="ativa"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Fila</button>
+    <button type="button" data-aba="enviar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>Enviar</button>
+    <button type="button" data-aba="numeros"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V12M12 20V5M19 20v-9"/></svg>Números</button>
+    <button type="button" data-aba="horarios"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>Horários</button>
+    <button type="button" data-aba="links"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1"/></svg>Links</button>
   </nav>
 </body>
 </html>
