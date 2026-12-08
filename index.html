@@ -62,7 +62,7 @@
       <label class="arquivo">
         <input id="video" type="file" accept="video/mp4,video/quicktime,video/*" aria-label="Escolher o vídeo">
         <span class="arquivo-icone"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="13" height="14" rx="2"/><path d="M16 10l5-3v10l-5-3"/></svg></span>
-        <span class="arquivo-texto"><b id="arquivo-nome">Escolher vídeo</b><small>vertical 9:16 · de 30 a 40 s funciona melhor · até 95 MB</small></span>
+        <span class="arquivo-texto"><b id="arquivo-nome">Escolher vídeo</b><small>vertical 9:16 · de 22 a 30 s funciona melhor · até 95 MB</small></span>
       </label>
       <div id="previa" class="previa" hidden>
         <video id="previa-video" muted playsinline preload="metadata"></video>
@@ -91,9 +91,10 @@
       <div class="segmentos" id="numeros-ordem">
         <button type="button" data-ordem="recentes" class="ativo">Recentes</button>
         <button type="button" data-ordem="views">Mais vistos</button>
+        <button type="button" data-ordem="ficaram">Mais retidos</button>
       </div>
       <div id="numeros-videos" class="lista"></div>
-      <p class="suave">Visualizações, curtidas e comentários quase na hora. Retenção e números por dia chegam com uns 2 dias de atraso (é o YouTube). "Visualizados x deslizados" só existe no app YouTube Studio.</p>
+      <p class="suave">Visualizações, curtidas e comentários quase na hora. "Ficaram", retenção e números por dia chegam com uns 2 dias de atraso (é o YouTube). "Ficaram" é a parte de quem viu o começo e não deslizou: quanto maior, mais o YouTube mostra o vídeo. "Visualizados x deslizados" só existe no app YouTube Studio.</p>
     </section>
 
     <section id="tela-horarios" class="aba" hidden>
