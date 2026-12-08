@@ -18,7 +18,7 @@ const estado = {chave: localStorage.getItem("canais-chave") || "", repo: localSt
   canal: localStorage.getItem("canais-canal") || "", ramo: "main", perfil: null, fila: [], aba: "fila",
   numeros: null, ordemNumeros: "recentes"};
 const JANELA_SLOT_H = 6;   // agenda.JANELA_SLOT_H: um post até 6 h depois do horário ainda vale para ele
-const LONGO_S = 45;        // acima disso o Short do canal costuma travar (números de 2026-12)
+const LONGO_S = 35;        // acima disso o Short do canal trava (em 2026-12 a pessoa assistia uns 18 s em média)
 
 const $ = (id) => document.getElementById(id);
 function el(tag, props = {}, ...filhos) {
@@ -495,8 +495,15 @@ function desenharNumeros() {
   const videos = n.videos || [], canal = n.canal || {};
   const somaViews = videos.reduce((a, v) => a + (v.views || 0), 0);
   const curtidas = videos.reduce((a, v) => a + (v.curtidas || 0), 0);
-  kpis.append(kpi("Inscritos", fmt(canal.inscritos)), kpi("Visualizações", curto(somaViews), `${videos.length} vídeos`),
-    kpi("Curtidas", fmt(curtidas), somaViews ? `${(curtidas / somaViews * 100).toFixed(1).replace(".", ",")}% das views` : ""));
+  // "ficaram": visualizações engajadas / visualizações (o mais perto de "visualizados x deslizados" que a API dá)
+  const medidos = videos.filter((v) => v.ficaram_pct !== undefined);
+  // com menos de 100 visualizações a porcentagem é sorte: vai para o fim da lista
+  const retido = (v) => v.ficaram_pct === undefined ? -2 : v.views < 100 ? v.ficaram_pct / 1000 - 1 : v.ficaram_pct;
+  const ficaram = medidos.length ? Math.round(medidos.reduce((a, v) => a + v.ficaram_pct * v.views, 0) /
+    Math.max(1, medidos.reduce((a, v) => a + v.views, 0))) : null;
+  kpis.append(kpi("Inscritos", fmt(canal.inscritos)),
+    kpi("Visualizações", curto(somaViews), `${videos.length} vídeos · ♥ ${fmt(curtidas)}`),
+    kpi("Ficaram", ficaram === null ? "—" : `${ficaram}%`, "não deslizaram no começo"));
 
   // visualizações por dia (o YouTube entrega com uns 2 dias de atraso)
   const dias = (n.dias || []).slice(-28);
@@ -517,23 +524,31 @@ function desenharNumeros() {
 
   // a regra que os números do canal já mostraram: vídeo curto vai mais longe
   const curtos = videos.filter((v) => v.duracao_s && v.duracao_s <= LONGO_S), longos = videos.filter((v) => v.duracao_s > LONGO_S);
-  if (curtos.length && longos.length) {
+  const frases = [];
+  // os vídeos que mais seguraram o público são o modelo para os próximos
+  const modelo = [...medidos].filter((v) => v.views >= 100).sort((a, b) => b.ficaram_pct - a.ficaram_pct).slice(0, 3);
+  if (modelo.length >= 2)
+    frases.push(`Os que mais seguraram: ${modelo.map((v) => `"${v.titulo.replace(/ ?#shorts/i, "")}" (${v.ficaram_pct}%)`).join(", ")}. Faça os próximos no jeito deles.`);
+  if (curtos.length && longos.length)
+    frases.push(`Vídeos de até ${LONGO_S} s: ${fmt(media(curtos.map((v) => v.views)))} visualizações em média; acima de ${LONGO_S} s: ${fmt(media(longos.map((v) => v.views)))}.`);
+  if (frases.length) {
     dica.hidden = false;
-    dica.append(el("div", {classe: "rotulo", texto: "O que os números dizem"}),
-      el("div", {texto: `Vídeos de até ${LONGO_S} s: ${fmt(media(curtos.map((v) => v.views)))} visualizações em média. ` +
-        `Acima de ${LONGO_S} s: ${fmt(media(longos.map((v) => v.views)))}.`}));
+    dica.append(el("div", {classe: "rotulo", texto: "O que os números dizem"}), ...frases.map((f) => el("p", {texto: f})));
   }
 
   const ordem = [...videos].sort(estado.ordemNumeros === "views" ? (a, b) => b.views - a.views :
+    estado.ordemNumeros === "ficaram" ? (a, b) => retido(b) - retido(a) :
     (a, b) => (b.publicado || "").localeCompare(a.publicado || ""));
   const melhor = Math.max(0, ...videos.map((v) => v.views));
   for (const v of ordem) {
     const etiquetas = el("div", {classe: "etiquetas"},
       el("span", {classe: "etiqueta", texto: `👁 ${fmt(v.views)}`}),
+      v.ficaram_pct !== undefined ? el("span", {classe: v.ficaram_pct >= 60 ? "etiqueta ok" : v.ficaram_pct < 45 ? "etiqueta espera" : "etiqueta",
+        texto: `ficaram ${v.ficaram_pct}%`}) : null,
       el("span", {classe: "etiqueta", texto: `♥ ${fmt(v.curtidas)}`}),
       el("span", {classe: "etiqueta", texto: `💬 ${fmt(v.comentarios)}`}),
       v.retencao_pct !== undefined ? el("span", {classe: "etiqueta", texto: `retenção ${String(v.retencao_pct).replace(".", ",")}%`}) : null,
-      v.inscritos ? el("span", {classe: "etiqueta ok", texto: `+${fmt(v.inscritos)} inscritos`}) : null,
+      v.inscritos ? el("span", {classe: "etiqueta ok", texto: `+${fmt(v.inscritos)} ${v.inscritos === 1 ? "inscrito" : "inscritos"}`}) : null,
       v.duracao_s ? el("span", {classe: v.duracao_s > LONGO_S ? "etiqueta espera" : "etiqueta", texto: `${v.duracao_s} s`}) : null);
     const capa = el("img", {classe: "capa", alt: "", loading: "lazy", src: `https://i.ytimg.com/vi/${encodeURIComponent(v.id)}/mqdefault.jpg`});
     lista.append(el("a", {classe: "cartao video link", href: `https://youtu.be/${encodeURIComponent(v.id)}`, target: "_blank", rel: "noopener noreferrer"},
