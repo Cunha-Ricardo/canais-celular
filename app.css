@@ -244,3 +244,14 @@ textarea { resize: vertical; }
 #comentarios-contagem { display: block; margin-bottom: 8px; }
 .abas .nome-curto { display: none; }
 @media (max-width: 400px) { .abas .nome-longo { display: none; } .abas .nome-curto { display: inline; } }
+.abas button { position: relative; }
+.contador { position: absolute; top: 2px; left: calc(50% + 6px); min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px;
+  background: var(--erro); color: #fff; font-size: .66rem; font-weight: 800; line-height: 18px; text-align: center; }
+.prontas { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { background: var(--cartao-2); color: var(--texto); font-size: .82rem; font-weight: 600; padding: 6px 12px; min-height: 34px; border-radius: 999px; }
+.capa-fila { flex: none; width: 44px; height: 78px; object-fit: cover; border-radius: 8px; margin-left: auto; background: var(--cartao-2); }
+.linha-item .titulo-item { flex: 1; min-width: 0; }
+.hero-hoje { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; width: 100%; margin-top: 12px; padding: 10px 12px;
+  border-radius: 14px; background: rgba(255, 255, 255, .08); color: var(--sobre-escuro); text-align: left; font-size: .86rem; font-weight: 600; }
+.hero-hoje .rotulo { color: var(--amarelo); }
+.suave-escuro { flex-basis: 100%; font-size: .72rem; opacity: .65; font-weight: 500; }
