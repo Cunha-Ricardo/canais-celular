@@ -83,6 +83,7 @@
 
     <section id="tela-numeros" class="aba" hidden>
       <div class="titulo-aba"><h2>Números</h2><span id="numeros-quando" class="suave"></span></div>
+      <button type="button" id="botao-atualizar-numeros" class="discreto mais">↻ Atualizar agora</button>
       <p id="numeros-aviso" class="cartao alerta-cartao" hidden></p>
       <div id="numeros-kpis" class="kpis"></div>
       <div id="numeros-grafico" class="cartao grafico-cartao"></div>
@@ -95,6 +96,21 @@
       </div>
       <div id="numeros-videos" class="lista"></div>
       <p class="suave">Visualizações, curtidas e comentários quase na hora. "Ficaram", retenção e números por dia chegam com uns 2 dias de atraso (é o YouTube). "Ficaram" é a parte de quem viu o começo e não deslizou: quanto maior, mais o YouTube mostra o vídeo. "Visualizados x deslizados" só existe no app YouTube Studio.</p>
+    </section>
+
+    <section id="tela-comentarios" class="aba" hidden>
+      <div class="titulo-aba"><h2>Comentários</h2><span id="comentarios-quando" class="suave"></span></div>
+      <button type="button" id="botao-atualizar-comentarios" class="discreto mais">↻ Atualizar agora</button>
+      <p id="comentarios-aviso" class="cartao alerta-cartao" hidden></p>
+      <div class="segmentos" id="comentarios-filtro">
+        <button type="button" data-filtro="sem-resposta" class="ativo">Sem resposta</button>
+        <button type="button" data-filtro="todos">Todos</button>
+      </div>
+      <span id="comentarios-contagem" class="suave"></span>
+      <div id="comentarios-lista" class="lista"></div>
+      <h2>Comentar num vídeo</h2>
+      <p class="suave">Uma pergunta no seu próprio vídeo puxa conversa (ex.: "E você, já perdeu um trabalho por não salvar?").</p>
+      <div id="comentario-novo" class="cartao comentario-novo"></div>
     </section>
 
     <section id="tela-horarios" class="aba" hidden>
@@ -127,6 +143,7 @@
     <button type="button" data-aba="fila" class="ativa"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Fila</button>
     <button type="button" data-aba="enviar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>Enviar</button>
     <button type="button" data-aba="numeros"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V12M12 20V5M19 20v-9"/></svg>Números</button>
+    <button type="button" data-aba="comentarios" aria-label="Comentários"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg><span class="nome-longo">Comentários</span><span class="nome-curto" aria-hidden="true">Coment.</span></button>
     <button type="button" data-aba="horarios"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>Horários</button>
     <button type="button" data-aba="links"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1"/></svg>Links</button>
   </nav>
