@@ -16,7 +16,8 @@ const TAMANHO_MAX = 95 * 1024 * 1024; // a API do GitHub aceita arquivos de até
 
 const estado = {chave: localStorage.getItem("canais-chave") || "", repo: localStorage.getItem("canais-repo") || "",
   canal: localStorage.getItem("canais-canal") || "", ramo: "main", perfil: null, fila: [], aba: "fila",
-  numeros: null, ordemNumeros: "recentes"};
+  numeros: null, ordemNumeros: "recentes", filtroComentarios: "sem-resposta", pedidos: {}, respostas: {},
+  respondendo: null};
 const JANELA_SLOT_H = 6;   // agenda.JANELA_SLOT_H: um post até 6 h depois do horário ainda vale para ele
 const LONGO_S = 35;        // acima disso o Short do canal trava (em 2026-12 a pessoa assistia uns 18 s em média)
 
@@ -122,7 +123,7 @@ async function entrar() {
 }
 
 function mostrar(tela) {
-  for (const id of ["tela-entrar", "tela-escolher", "tela-fila", "tela-enviar", "tela-numeros", "tela-horarios", "tela-links"])
+  for (const id of ["tela-entrar", "tela-escolher", "tela-fila", "tela-enviar", "tela-numeros", "tela-comentarios", "tela-horarios", "tela-links"])
     $(id).hidden = id !== tela;
   const logado = tela.startsWith("tela-") && !["tela-entrar", "tela-escolher"].includes(tela);
   $("abas").hidden = !logado; $("botao-atualizar").hidden = !logado;
@@ -196,11 +197,13 @@ async function carregar() {
   estado.recebidos = (await lerJson(`${base()}/controle/celular.json`) || {}).recebidos || [];
   estado.titulos = await lerJson(`${base()}/controle/postados.json`) || {};
   estado.numeros = await lerJson(`${base()}/controle/numeros.json`);
+  estado.pedidos = await lerJson(`${base()}/controle/pedidos.json`) || {};
+  estado.respostas = await lerJson(`${base()}/controle/respostas.json`) || {};
   aviso("");
   desenharTudo();
 }
 
-function desenharTudo() { desenharFila(); desenharEnviar(); desenharNumeros(); desenharHorarios(); desenharLinks(); }
+function desenharTudo() { desenharFila(); desenharEnviar(); desenharNumeros(); desenharComentarios(); desenharHorarios(); desenharLinks(); }
 
 // ---------- agenda (o mesmo de darkops/agenda.py) ----------
 const horarios = (p) => {
@@ -561,6 +564,137 @@ function desenharNumeros() {
   if (!ordem.length) lista.append(el("p", {classe: "suave", texto: "Nenhum vídeo no canal ainda."}));
 }
 
+// ---------- Comentários e "Atualizar agora" ----------
+// O celular não tem a chave do YouTube: ele grava o pedido em controle/pedidos.json e o workflow "celular" da nuvem
+// publica com o login dos Secrets (darkops/celular.py responder) e lê os números de novo, em 1 a 2 minutos.
+const idNovo = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function gravarPedido(mudar, mensagem) {
+  const caminho = `${base()}/controle/pedidos.json`;
+  const pedidos = await lerJson(caminho) || {};
+  const feitos = await lerJson(`${base()}/controle/respostas.json`) || {};
+  // o arquivo guarda só o que a nuvem ainda não publicou (e os 20 últimos, para mostrar "enviando")
+  pedidos.respostas = (pedidos.respostas || []).filter((r) => !feitos[r.id]).slice(-20);
+  mudar(pedidos);
+  await gravar([{caminho, conteudo: json(pedidos)}], mensagem);
+  estado.pedidos = pedidos;
+}
+
+async function atualizarAgora(botao) {
+  const nonce = idNovo();
+  botao.disabled = true;
+  try {
+    await gravarPedido((p) => { p.atualizar = nonce; }, "celular: atualizar os números");
+    aviso("Pedi números novos ao YouTube. Chegam em 1 a 2 minutos…");
+    for (let i = 0; i < 16; i++) {
+      await esperar(15000);
+      const n = await lerJson(`${base()}/controle/numeros.json`);
+      if (n && n.pedido_atendido === nonce) {
+        estado.numeros = n;
+        estado.respostas = await lerJson(`${base()}/controle/respostas.json`) || {};
+        desenharNumeros(); desenharComentarios();
+        aviso("Números atualizados agora.");
+        return;
+      }
+    }
+    aviso("A nuvem ainda não respondeu. Veja a aba Links > Nuvem e tente de novo daqui a pouco.", true);
+  } catch (e) { aviso(e.message, true); } finally { botao.disabled = false; }
+}
+
+async function publicarComentario(pedido, botao) {
+  const texto = pedido.texto.trim();
+  if (!texto) return aviso("Escreva o texto primeiro.", true);
+  if (!confirm(`Publicar com o nome do canal?\n\n"${texto.slice(0, 200)}"`)) return;
+  botao.disabled = true;
+  const item = {...pedido, texto: texto.slice(0, 1000), id: idNovo(), criado: new Date().toISOString()};
+  try {
+    await gravarPedido((p) => { p.respostas = [...(p.respostas || []), item]; }, "celular: comentário do canal");
+    estado.respondendo = null;
+    desenharComentarios();
+    aviso("Enviado à nuvem. Aparece no YouTube em 1 a 2 minutos.");
+    for (let i = 0; i < 16; i++) {
+      await esperar(15000);
+      const feitos = await lerJson(`${base()}/controle/respostas.json`) || {};
+      if (feitos[item.id]) {
+        estado.respostas = feitos;
+        estado.numeros = await lerJson(`${base()}/controle/numeros.json`) || estado.numeros;
+        desenharComentarios(); desenharNumeros();
+        return aviso(feitos[item.id].ok ? "Publicado no YouTube." : "Não deu: " + (feitos[item.id].erro || "erro"), !feitos[item.id].ok);
+      }
+    }
+  } catch (e) { aviso(e.message, true); } finally { botao.disabled = false; }
+}
+
+function situacaoPedido(alvo) {
+  const pedidos = (estado.pedidos.respostas || []).filter((r) => r.comentario === alvo || r.video === alvo);
+  for (const r of pedidos.reverse()) {
+    const feito = estado.respostas[r.id];
+    if (!feito) return {texto: `enviando: "${r.texto}"`, classe: "etiqueta quando"};
+    if (!feito.ok) return {texto: `não saiu: ${feito.erro || "erro"}`, classe: "etiqueta alerta"};
+  }
+  return null;
+}
+
+function caixaDeTexto(chave, rotulo, alvo) {
+  const caixa = el("textarea", {rows: "3", maxlength: "1000", placeholder: "Escreva como o canal fala. Sem link."});
+  caixa.value = (estado.respondendo && estado.respondendo.chave === chave && estado.respondendo.texto) || "";
+  caixa.addEventListener("input", () => {
+    estado.respondendo = {...(estado.respondendo && estado.respondendo.chave === chave ? estado.respondendo : {}), chave, texto: caixa.value};
+  });
+  const botao = el("button", {type: "button", classe: "principal pequeno", texto: rotulo});
+  botao.addEventListener("click", () => publicarComentario({...alvo, texto: caixa.value}, botao));
+  return el("div", {classe: "responder"}, caixa, botao);
+}
+
+function desenharComentarios() {
+  const n = estado.numeros || {}, lista = $("comentarios-lista"), novo = $("comentario-novo");
+  lista.replaceChildren(); novo.replaceChildren();
+  $("comentarios-quando").textContent = n.atualizado ? "atualizado " + quandoLegivel(n.atualizado) : "";
+  const avisoC = $("comentarios-aviso");
+  avisoC.hidden = !n.comentarios_aviso; avisoC.textContent = n.comentarios_aviso || "";
+  const todos = n.comentarios || [];
+  const dosOutros = todos.filter((c) => !c.do_canal);
+  const semResposta = dosOutros.filter((c) => !c.resposta);
+  $("comentarios-contagem").textContent = `${semResposta.length} sem resposta`;
+  const mostrar = estado.filtroComentarios === "todos" ? todos : semResposta;
+  for (const c of mostrar) {
+    const situacao = situacaoPedido(c.id);
+    const aberto = estado.respondendo && estado.respondendo.chave === c.id;
+    const cartao = el("div", {classe: "cartao comentario"},
+      el("div", {classe: "suave pequeno", texto: `${c.video_titulo ? c.video_titulo.replace(/ ?#shorts/i, "") : "vídeo"} · ${c.quando ? haQuanto(c.quando) : ""}`}),
+      el("div", {classe: "autor", texto: c.do_canal ? "Você (canal)" : c.autor || "alguém"}),
+      el("p", {classe: "texto-comentario", texto: c.texto}),
+      el("div", {classe: "etiquetas"},
+        c.curtidas ? el("span", {classe: "etiqueta", texto: `♥ ${fmt(c.curtidas)}`}) : null,
+        c.resposta ? el("span", {classe: "etiqueta ok", texto: "respondido"}) : null,
+        situacao ? el("span", {classe: situacao.classe, texto: situacao.texto}) : null),
+      c.resposta ? el("p", {classe: "resposta-canal", texto: "Você: " + c.resposta}) : null);
+    if (!c.do_canal && !situacao?.classe.includes("quando")) {
+      if (aberto) cartao.append(caixaDeTexto(c.id, "Publicar resposta", {comentario: c.id}));
+      else cartao.append(el("button", {type: "button", classe: "discreto", texto: c.resposta ? "Responder de novo" : "Responder",
+        onclick: () => { estado.respondendo = {chave: c.id, texto: ""}; desenharComentarios(); }}));
+    }
+    lista.append(cartao);
+  }
+  if (!mostrar.length) lista.append(el("p", {classe: "suave", texto: !todos.length ?
+    "Nenhum comentário ainda (ou os números ainda não chegaram). Toque em Atualizar agora." :
+    "Tudo respondido. 👏 Responder rápido, na primeira hora, ajuda o vídeo a ir mais longe."}));
+
+  // comentário novo num vídeo do canal (a pergunta para puxar conversa; fixar continua no app do YouTube)
+  const videos = (n.videos || []).slice(0, 20);
+  if (!videos.length) return;
+  const escolha = el("select", {"aria-label": "Vídeo"});
+  for (const v of videos) escolha.append(el("option", {value: v.id, texto: v.titulo.replace(/ ?#shorts/i, "")}));
+  if (estado.respondendo && estado.respondendo.video) escolha.value = estado.respondendo.video;
+  escolha.addEventListener("change", () => { estado.respondendo = {chave: "novo", video: escolha.value, texto: ""}; desenharComentarios(); });
+  const alvo = escolha.value;
+  const situacao = situacaoPedido(alvo);
+  novo.append(escolha, situacao ? el("span", {classe: situacao.classe, texto: situacao.texto}) : null,
+    caixaDeTexto("novo", "Publicar comentário", {video: alvo}),
+    el("p", {classe: "suave", texto: "Sai com o nome do canal. Para fixar, abra o comentário no app do YouTube e toque em Fixar."}));
+}
+
 // ---------- Horários ----------
 let rascunho = null;
 function desenharHorarios() {
@@ -669,6 +803,14 @@ document.addEventListener("DOMContentLoaded", () => {
   $("botao-mais-horario").addEventListener("click", () => { if (rascunho.horarios.length < 8) { rascunho.horarios.push("12:00"); campos(); } });
   $("botao-sair").addEventListener("click", () => { if (confirm("Apagar a chave deste celular?")) sair(); });
   $("botao-atualizar").addEventListener("click", () => carregar().catch((e) => aviso(e.message, true)));
+  for (const id of ["botao-atualizar-numeros", "botao-atualizar-comentarios"])
+    $(id).addEventListener("click", () => atualizarAgora($(id)));
+  for (const b of $("comentarios-filtro").querySelectorAll("button"))
+    b.addEventListener("click", () => {
+      estado.filtroComentarios = b.dataset.filtro;
+      for (const o of $("comentarios-filtro").querySelectorAll("button")) o.classList.toggle("ativo", o === b);
+      desenharComentarios();
+    });
   for (const b of $("abas").querySelectorAll("button")) b.addEventListener("click", () => abrirAba(b.dataset.aba));
   document.addEventListener("visibilitychange", () => { if (!document.hidden && estado.perfil) carregar().catch(() => {}); });
   iniciar();
