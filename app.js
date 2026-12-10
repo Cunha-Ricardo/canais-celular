@@ -17,7 +17,10 @@ const TAMANHO_MAX = 95 * 1024 * 1024; // a API do GitHub aceita arquivos de até
 const estado = {chave: localStorage.getItem("canais-chave") || "", repo: localStorage.getItem("canais-repo") || "",
   canal: localStorage.getItem("canais-canal") || "", ramo: "main", perfil: null, fila: [], aba: "fila",
   numeros: null, ordemNumeros: "recentes", filtroComentarios: "sem-resposta", pedidos: {}, respostas: {},
-  respondendo: null};
+  respondendo: null, capas: {}};
+// respostas de um toque (o perfil pode trazer as dele em "respostas_prontas"); o dono edita antes de publicar
+const RESPOSTAS_PRONTAS = ["Valeu demais! ❤", "Boa pergunta! Pode virar vídeo 👀", "Obrigado por assistir! Tem vídeo novo todo dia 🙌",
+  "Kkkk verdade 😅"];
 const JANELA_SLOT_H = 6;   // agenda.JANELA_SLOT_H: um post até 6 h depois do horário ainda vale para ele
 const LONGO_S = 35;        // acima disso o Short do canal trava (em 2026-12 a pessoa assistia uns 18 s em média)
 
@@ -199,6 +202,7 @@ async function carregar() {
   estado.numeros = await lerJson(`${base()}/controle/numeros.json`);
   estado.pedidos = await lerJson(`${base()}/controle/pedidos.json`) || {};
   estado.respostas = await lerJson(`${base()}/controle/respostas.json`) || {};
+  estado.listaCapas = Object.fromEntries((await listar(`${base()}/capas`)).map((a) => [a.name, a.sha]));
   aviso("");
   desenharTudo();
 }
@@ -302,7 +306,8 @@ function desenharFila() {
     el("div", {classe: "hero-stats"},
       stat(String(aprovados.length), "aprovados"),
       stat(fim ? `${fim.slice(8, 10)}/${fim.slice(5, 7)}` : "—", "fila até"),
-      stat(`${porDia}×`, "por dia")));
+      stat(`${porDia}×`, "por dia")),
+    resumoDeHoje());
   const lista = $("fila-lista"); lista.replaceChildren();
   ordem.forEach((item, indice) => {
     const d = item.dados;
@@ -325,9 +330,46 @@ function desenharFila() {
         botao("✎", "Mudar o título", () => editarTitulo(item))));
     lista.append(el("div", {classe: "cartao item" + (d.aprovado ? "" : " apagado") + (item === proximo ? " vez" : "")},
       el("div", {classe: "linha-item"}, el("span", {classe: "numero", texto: String(indice + 1)}),
-        el("div", {classe: "titulo-item", texto: tituloDe(d)})), etiquetas, acoes));
+        el("div", {classe: "titulo-item", texto: tituloDe(d)}), capaDaFila(d.slug || item.nome.replace(/^\d+-|\.json$/g, ""))),
+      etiquetas, acoes));
   });
   if (!ordem.length) lista.append(el("p", {classe: "suave", texto: "A fila está vazia. Envie um vídeo na aba Enviar."}));
+}
+
+// capa pequena do vídeo (perfis/<canal>/capas/<slug>.jpg, feita pelo PC ou pela nuvem): entra como data: (CSP)
+function capaDaFila(slug) {
+  const nome = `${slug}.jpg`, sha = (estado.listaCapas || {})[nome];
+  if (!sha) return null;
+  const img = el("img", {classe: "capa-fila", alt: ""});
+  const pronta = estado.capas[sha];
+  if (pronta) img.src = pronta;
+  else (estado.capas[sha + ":carregando"] ||= gh("GET", `/repos/${estado.repo}/contents/${base()}/capas/${encodeURIComponent(nome)}?ref=${estado.ramo}`)
+    .then((d) => { if (d && d.content) estado.capas[sha] = "data:image/jpeg;base64," + d.content.replace(/\n/g, ""); return estado.capas[sha]; })
+    .catch(() => null)).then((src) => { if (src) img.src = src; });
+  return img;
+}
+
+// o dia de hoje no canal: vídeos que saíram, visualizações deles e comentários esperando resposta
+const diaNoCanal = (iso) => agoraNoFuso(fuso(estado.perfil), new Date(iso)).slice(0, 10);
+const textoDe = (c) => String(c.texto || "").trim();
+function semResposta() {
+  return ((estado.numeros || {}).comentarios || []).filter((c) => !c.do_canal && !c.resposta && textoDe(c) &&
+    !(estado.pedidos.respostas || []).some((r) => r.comentario === c.id && (!estado.respostas[r.id] || estado.respostas[r.id].ok)));
+}
+function resumoDeHoje() {
+  const n = estado.numeros;
+  if (!n) return null;
+  const hoje = agoraNoFuso(fuso(estado.perfil)).slice(0, 10);
+  const deHoje = (n.videos || []).filter((v) => v.publicado && diaNoCanal(v.publicado) === hoje);
+  const views = deHoje.reduce((a, v) => a + (v.views || 0), 0);
+  const novos = (n.comentarios || []).filter((c) => !c.do_canal && c.quando && diaNoCanal(c.quando) === hoje).length;
+  const esperando = semResposta().length;
+  const partes = [deHoje.length ? `${deHoje.length} ${deHoje.length === 1 ? "vídeo" : "vídeos"} no ar · ${fmt(views)} visualizações` :
+    "nenhum vídeo saiu ainda", `${novos} ${novos === 1 ? "comentário novo" : "comentários novos"}`];
+  return el("button", {type: "button", classe: "hero-hoje", onclick: () => abrirAba(esperando ? "comentarios" : "numeros")},
+    el("span", {classe: "rotulo", texto: "Hoje"}), el("span", {texto: partes.join(" · ")}),
+    esperando ? el("span", {classe: "hero-conta", texto: `${esperando} sem resposta →`}) : null,
+    el("span", {classe: "suave-escuro", texto: n.atualizado ? "números de " + quandoLegivel(n.atualizado) : ""}));
 }
 
 async function salvarFila(itens, mensagem) {
@@ -644,7 +686,11 @@ function caixaDeTexto(chave, rotulo, alvo) {
   });
   const botao = el("button", {type: "button", classe: "principal pequeno", texto: rotulo});
   botao.addEventListener("click", () => publicarComentario({...alvo, texto: caixa.value}, botao));
-  return el("div", {classe: "responder"}, caixa, botao);
+  const prontas = (Array.isArray(estado.perfil.respostas_prontas) && estado.perfil.respostas_prontas.length ?
+    estado.perfil.respostas_prontas : RESPOSTAS_PRONTAS).map(String).filter(Boolean).slice(0, 8);
+  const chips = alvo.comentario ? el("div", {classe: "prontas"}, ...prontas.map((t) => el("button", {type: "button", classe: "chip", texto: t,
+    onclick: () => { caixa.value = t; caixa.dispatchEvent(new Event("input")); caixa.focus(); }}))) : null;
+  return el("div", {classe: "responder"}, chips, caixa, botao);
 }
 
 function desenharComentarios() {
@@ -654,10 +700,13 @@ function desenharComentarios() {
   const avisoC = $("comentarios-aviso");
   avisoC.hidden = !n.comentarios_aviso; avisoC.textContent = n.comentarios_aviso || "";
   const todos = n.comentarios || [];
-  const dosOutros = todos.filter((c) => !c.do_canal);
-  const semResposta = dosOutros.filter((c) => !c.resposta);
-  $("comentarios-contagem").textContent = `${semResposta.length} sem resposta`;
-  const mostrar = estado.filtroComentarios === "todos" ? todos : semResposta;
+  const esperando = semResposta();
+  $("comentarios-contagem").textContent = `${esperando.length} sem resposta`;
+  const contador = $("contador-comentarios");
+  contador.textContent = esperando.length > 99 ? "99+" : String(esperando.length); contador.hidden = !esperando.length;
+  contador.parentElement.setAttribute("aria-label", esperando.length ? `Comentários, ${esperando.length} sem resposta` : "Comentários");
+  const mostrar = estado.filtroComentarios === "todos" ? todos :
+    todos.filter((c) => !c.do_canal && !c.resposta && textoDe(c));
   for (const c of mostrar) {
     const situacao = situacaoPedido(c.id);
     const aberto = estado.respondendo && estado.respondendo.chave === c.id;
