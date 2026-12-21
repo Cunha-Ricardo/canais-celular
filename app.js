@@ -126,7 +126,7 @@ async function entrar() {
 }
 
 function mostrar(tela) {
-  for (const id of ["tela-entrar", "tela-escolher", "tela-fila", "tela-enviar", "tela-numeros", "tela-comentarios", "tela-horarios", "tela-monitor"])
+  for (const id of ["tela-entrar", "tela-escolher", "tela-fila", "tela-criar", "tela-numeros", "tela-comentarios", "tela-horarios", "tela-monitor"])
     $(id).hidden = id !== tela;
   const logado = tela.startsWith("tela-") && !["tela-entrar", "tela-escolher"].includes(tela);
   $("abas").hidden = !logado; $("botao-atualizar").hidden = !logado;
@@ -203,12 +203,13 @@ async function carregar() {
   estado.pedidos = await lerJson(`${base()}/controle/pedidos.json`) || {};
   estado.respostas = await lerJson(`${base()}/controle/respostas.json`) || {};
   estado.monitor = await lerJson(`${base()}/controle/monitor.json`);
+  estado.criar = await lerJson(`${base()}/controle/criar.json`) || {pedidos: []};
   estado.listaCapas = Object.fromEntries((await listar(`${base()}/capas`)).map((a) => [a.name, a.sha]));
   aviso("");
   desenharTudo();
 }
 
-function desenharTudo() { desenharFila(); desenharEnviar(); desenharNumeros(); desenharComentarios(); desenharHorarios(); desenharMonitor(); }
+function desenharTudo() { desenharFila(); desenharEnviar(); desenharNumeros(); desenharComentarios(); desenharHorarios(); desenharMonitor(); desenharCriar(); }
 
 // ---------- agenda (o mesmo de darkops/agenda.py) ----------
 const horarios = (p) => {
@@ -308,11 +309,13 @@ function desenharFila() {
       stat(String(aprovados.length), "aprovados"),
       stat(fim ? `${fim.slice(8, 10)}/${fim.slice(5, 7)}` : "—", "fila até"),
       stat(`${porDia}×`, "por dia")),
-    resumoDeHoje());
+    resumoDeHoje() || "");  // sem números ainda, replaceChildren(null) escrevia "null" na tela
   const lista = $("fila-lista"); lista.replaceChildren();
   ordem.forEach((item, indice) => {
     const d = item.dados;
     const etiquetas = el("div", {classe: "etiquetas"},
+      ehDaIA(d) ? el("span", {classe: "etiqueta ia", texto: d.pedido_celular ? "IA · seu pedido" : "IA"}) :
+        d.tipo === "pronto" ? el("span", {classe: "etiqueta", texto: "seu vídeo"}) : null,
       quando[item.nome] ? el("span", {classe: "etiqueta quando", texto: "sai " + quandoLegivel(quando[item.nome])}) : null,
       d.aprovado ? null : el("span", {classe: "etiqueta espera", texto: "esperando aprovação"}),
       d.duracao_s ? el("span", {classe: d.duracao_s > LONGO_S ? "etiqueta espera" : "etiqueta",
@@ -334,7 +337,7 @@ function desenharFila() {
         el("div", {classe: "titulo-item", texto: tituloDe(d)}), capaDaFila(d.slug || item.nome.replace(/^\d+-|\.json$/g, ""))),
       etiquetas, acoes));
   });
-  if (!ordem.length) lista.append(el("p", {classe: "suave", texto: "A fila está vazia. Envie um vídeo na aba Enviar."}));
+  if (!ordem.length) lista.append(el("p", {classe: "suave", texto: "A fila está vazia. Peça um vídeo à IA ou envie o seu na aba Criar."}));
 }
 
 // capa pequena do vídeo (perfis/<canal>/capas/<slug>.jpg, feita pelo PC ou pela nuvem): entra como data: (CSP)
@@ -950,6 +953,91 @@ function desenharMonitor() {
   desenharLinks();
 }
 
+// ---------- Criar (pedidos à IA em controle/criar.json; o PC atende e devolve a situação no monitor) ----------
+const criarForm = {modo: "tema", quantidade: 1};
+const SITUACAO_PEDIDO = {enviado: ["espera", "enviado"], esperando: ["espera", "esperando"], criando: ["quando", "criando agora"],
+  pronto: ["ok", "pronto"], erro: ["alerta", "não deu certo"], cancelado: ["", "cancelado"]};
+const ehDaIA = (d) => !["pronto", "corte"].includes(d.tipo) && Array.isArray(d.cenas);
+function pcParado() {
+  const m = estado.monitor;
+  return !m || (Date.now() - Date.parse(m.atualizado)) / 36e5 > ((m.pc || {}).parado_h || 2);
+}
+function pedidosComSituacao() {
+  const doPc = Object.fromEntries((((estado.monitor || {}).pedidos) || []).map((p) => [p.id, p]));
+  return [...((estado.criar || {}).pedidos || [])].reverse().map((p) => ({...p, ...(doPc[p.id] || {
+    situacao: "enviado", texto: pcParado() ? "O PC está desligado: o pedido espera ele ligar." :
+      "Enviado. O PC pega em até 15 minutos."})}));
+}
+function desenharCriar() {
+  const saude = saudeDoMonitor().slice(0, 2);  // PC e vídeos automáticos
+  const pior = saude.find((i) => i.s.sinal === "erro") || saude.find((i) => ["espera", "rodando"].includes(i.s.sinal)) || saude[0];
+  const sistema = $("criar-sistema");
+  sistema.className = "cartao saude criar-sistema saude-" + (SINAL[pior.s.sinal] || "espera");
+  sistema.replaceChildren(el("span", {classe: "ponto " + (SINAL[pior.s.sinal] || "espera"), "aria-hidden": "true"}),
+    el("div", {classe: "item"}, el("div", {classe: "rotulo", texto: "Sistema agora"}),
+      el("div", {classe: "titulo-item", texto: saude.map((i) => i.s.frase).join(" ")}),
+      el("div", {classe: "suave", texto: "Tocar para abrir o Monitor →"})));
+  $("criar-quando").textContent = estado.monitor ? "PC visto " + haQuanto(estado.monitor.atualizado) : "";
+  const lista = $("criar-pedidos"); lista.replaceChildren();
+  for (const p of pedidosComSituacao().slice(0, 10)) {
+    const [classe, rotulo] = SITUACAO_PEDIDO[p.situacao] || ["", p.situacao];
+    const cancelavel = ["enviado", "esperando"].includes(p.situacao);
+    lista.append(el("div", {classe: "cartao item pedido"},
+      el("div", {classe: "linha-item"},
+        el("span", {classe: "ponto " + (p.situacao === "criando" ? "rodando" : p.situacao === "pronto" ? "ok" :
+          p.situacao === "erro" ? "erro" : "espera"), "aria-hidden": "true"}),
+        el("div", {classe: "titulo-item", texto: p.tema || "A IA escolhe o tema"})),
+      el("div", {classe: "etiquetas"},
+        el("span", {classe: "etiqueta " + classe, texto: rotulo}),
+        el("span", {classe: "etiqueta", texto: `${p.quantidade} ${p.quantidade === 1 ? "vídeo" : "vídeos"}`}),
+        p.quando ? el("span", {classe: "etiqueta", texto: "pedido " + haQuanto(p.quando)}) : null),
+      el("div", {classe: "suave", texto: p.texto || ""}),
+      ...(p.titulos || []).map((t) => el("div", {classe: "pedido-titulo", texto: "▸ " + t})),
+      p.situacao === "pronto" ? el("div", {classe: "acoes"}, el("button", {type: "button", classe: "discreto",
+        texto: "Ver na Fila →", onclick: () => abrirAba("fila")})) : null,
+      cancelavel ? el("div", {classe: "acoes"}, el("button", {type: "button", classe: "discreto",
+        texto: "Cancelar pedido", onclick: () => cancelarPedido(p.id)})) : null));
+  }
+  if (!lista.children.length) lista.append(el("p", {classe: "suave", texto: "Nenhum pedido ainda."}));
+}
+function mudarModo(modo) {
+  criarForm.modo = modo;
+  for (const b of $("criar-modo").querySelectorAll("button")) b.classList.toggle("ativo", b.dataset.modo === modo);
+  $("criar-tema-campo").hidden = modo !== "tema";
+  $("criar-ia-texto").hidden = modo === "tema";
+}
+async function gravarPedidos(mudar, mensagem) {
+  const atual = await lerJson(`${base()}/controle/criar.json`) || {};  // lido de novo: outro aparelho pode ter pedido
+  const pedidos = mudar(Array.isArray(atual.pedidos) ? atual.pedidos : []).slice(-20);
+  await gravar([{caminho: `${base()}/controle/criar.json`, conteudo: json({pedidos})}], mensagem);
+  estado.criar = {pedidos};
+}
+async function pedir() {
+  const tema = criarForm.modo === "tema" ? $("criar-tema").value.replace(/\s+/g, " ").trim().slice(0, 300) : "";
+  if (criarForm.modo === "tema" && tema.length < 8) return aviso("Escreva a ideia do vídeo (ou toque em \"A IA escolhe\").", true);
+  const q = criarForm.quantidade;
+  if (!confirm(`Pedir ${q} ${q === 1 ? "vídeo" : "vídeos"} à IA${tema ? ` sobre "${tema.slice(0, 80)}"` : ""}? Usa o plano do Claude do PC.`)) return;
+  const agora = new Date();
+  const id = agora.toISOString().slice(0, 16).replace(/[-:T]/g, "") + "-" + Math.random().toString(36).slice(2, 6);
+  $("botao-pedir").disabled = true;
+  try {
+    await gravarPedidos((ps) => [...ps, {id, tema, quantidade: q, quando: agora.toISOString()}], "celular: pedido de vídeo à IA");
+    $("criar-tema").value = ""; contarTema();
+    aviso(pcParado() ? "Pedido guardado. O PC está desligado: a IA começa quando ele ligar." : "Pedido enviado. O PC começa em até 15 minutos.");
+  } catch (e) { aviso("Não enviou o pedido: " + e.message, true); }
+  finally { $("botao-pedir").disabled = false; }
+  desenharCriar();
+}
+async function cancelarPedido(id) {
+  if (!confirm("Cancelar este pedido? Se a IA ainda não começou, ele não é feito.")) return;
+  try {
+    await gravarPedidos((ps) => ps.filter((p) => p.id !== id), "celular: cancelar pedido de vídeo");
+    aviso("Pedido cancelado.");
+  } catch (e) { aviso("Não cancelou: " + e.message, true); }
+  desenharCriar();
+}
+function contarTema() { $("criar-tema-conta").textContent = `${$("criar-tema").value.length}/300`; }
+
 // ---------- Postados e rodadas (dentro do Monitor) ----------
 async function desenharLinks() {
   const lista = $("links"); lista.replaceChildren();
@@ -1001,6 +1089,15 @@ document.addEventListener("DOMContentLoaded", () => {
   $("botao-entrar").addEventListener("click", entrar);
   $("chave").addEventListener("keydown", (e) => { if (e.key === "Enter") entrar(); });
   $("botao-enviar").addEventListener("click", enviar);
+  $("botao-pedir").addEventListener("click", pedir);
+  $("criar-tema").addEventListener("input", contarTema);
+  $("criar-sistema").addEventListener("click", () => abrirAba("monitor"));
+  for (const b of $("criar-modo").querySelectorAll("button")) b.addEventListener("click", () => mudarModo(b.dataset.modo));
+  for (const b of $("criar-quantidade").querySelectorAll("button"))
+    b.addEventListener("click", () => {
+      criarForm.quantidade = Number(b.dataset.q);
+      for (const o of $("criar-quantidade").querySelectorAll("button")) o.classList.toggle("ativo", o === b);
+    });
   $("titulo").addEventListener("input", contarTitulo);
   $("video").addEventListener("change", mostrarPrevia);
   for (const b of $("numeros-ordem").querySelectorAll("button"))
