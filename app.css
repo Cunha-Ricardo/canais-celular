@@ -281,3 +281,11 @@ textarea { resize: vertical; }
 .aprendeu-texto .destaque { font-weight: 750; margin-top: 10px; }
 .hero-monitor { margin-bottom: 10px; }
 .monitor-frase { font-size: 1.35rem; font-weight: 850; letter-spacing: -.01em; margin: 4px 0 12px; }
+/* ---------- Criar ---------- */
+.criar-sistema { width: 100%; text-align: left; color: inherit; font: inherit; margin-bottom: 12px; }
+.pedir { display: grid; gap: 10px; }
+.pedir .segmentos { margin: 0; }
+.pedido .linha-item { align-items: center; }
+.pedido .ponto { margin-top: 0; }
+.pedido-titulo { font-size: .9rem; font-weight: 600; }
+.etiqueta.ia { background: var(--escuro); color: var(--amarelo); letter-spacing: .03em; }
