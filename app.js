@@ -34,6 +34,26 @@ function el(tag, props = {}, ...filhos) {
   for (const f of filhos) if (f) n.append(f);
   return n;
 }
+// ícones de traço (o mesmo conjunto das abas), montados pelo DOM: nada de HTML vindo de texto
+const ICONES = {
+  cima: ["M12 19V5", "M5 12l7-7 7 7"], baixo: ["M12 5v14", "M19 12l-7 7-7-7"], primeiro: ["M5 4h14", "M18 14l-6-6-6 6", "M12 8v12"],
+  lapis: ["M21.2 6.8a2.8 2.8 0 0 0-4-4L3.8 16.2a2 2 0 0 0-.5.8l-1.3 4.4a.5.5 0 0 0 .6.6l4.4-1.3a2 2 0 0 0 .8-.5z", "M15 5l4 4"],
+  certo: ["M20 6 9 17l-5-5"], x: ["M18 6 6 18", "M6 6l12 12"], direita: ["m9 18 6-6-6-6"], fora: ["M7 7h10v10", "M7 17 17 7"],
+  olho: ["M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z", "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"],
+  coracao: ["M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .5-4.5 2-1.5-1.5-2.7-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4 3 5.5l7 7z"],
+  balao: ["M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"], relogio: ["M12 7v5l3 2", "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z"],
+};
+function icone(nome) {
+  const ns = "http://www.w3.org/2000/svg", svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("class", "ic"); svg.setAttribute("aria-hidden", "true");
+  for (const d of ICONES[nome] || []) { const p = document.createElementNS(ns, "path"); p.setAttribute("d", d); svg.append(p); }
+  return svg;
+}
+// título de uma frase só fica sem o ponto final (o PC escreve as frases com ponto)
+const semPonto = (t) => { const s = String(t || "").trim(); return /\.\s/.test(s) ? s : s.replace(/\.$/, ""); };
+// "hoje 19:00" vira ["hoje", "19:00"]: o horário vai em fonte mono
+const separarHora = (t) => { const i = t.lastIndexOf(" "); return [t.slice(0, i), t.slice(i + 1)]; };
+
 function aviso(texto, erro = false) {
   const a = $("aviso");
   a.textContent = texto; a.hidden = !texto; a.classList.toggle("erro", erro);
@@ -136,7 +156,7 @@ function escolher(titulo, opcoes, aoEscolher) {
   $("escolher-titulo").textContent = titulo;
   const lista = $("escolher-lista"); lista.replaceChildren();
   for (const o of opcoes)
-    lista.append(el("button", {type: "button", classe: "cartao opcao", texto: o.rotulo, onclick: () => aoEscolher(o.valor)}));
+    lista.append(el("button", {type: "button", classe: "cartao opcao", onclick: () => aoEscolher(o.valor)}, el("span", {texto: o.rotulo}), icone("direita")));
   mostrar("tela-escolher");
 }
 
@@ -299,52 +319,60 @@ function desenharFila() {
   const fim = Object.values(quando).sort().pop();
   const porDia = horarios(estado.perfil).length;
   const stat = (valor, texto) => el("div", {classe: "hero-stat"}, el("b", {texto: valor}), el("span", {texto}));
+  const momento = proximo ? quando[proximo.nome] : "";
+  const [diaProximo, horaProximo] = momento ? separarHora(quandoLegivel(momento)) : ["", ""];
   const resumo = $("resumo"); resumo.replaceChildren(
-    el("div", {classe: "rotulo", texto: "Próximo post"}),
-    el("div", {classe: "hero-linha"},
-      el("div", {classe: "hero-hora", texto: proximo ? quandoLegivel(quando[proximo.nome]) : "nada na fila"}),
-      proximo ? el("span", {classe: "hero-conta", texto: falta(quando[proximo.nome])}) : null),
-    el("div", {classe: "hero-titulo", texto: proximo ? tituloDe(proximo.dados) : "Aprove ou envie vídeos para eles saírem."}),
+    el("div", {classe: "hero-topo"},
+      el("div", {classe: "hero-texto"},
+        el("div", {classe: "rotulo", texto: "Próximo post"}),
+        proximo ? el("div", {classe: "hero-linha"}, el("span", {classe: "hero-dia", texto: diaProximo}),
+          el("span", {classe: "hero-hora", texto: horaProximo})) : el("div", {classe: "hero-vazio", texto: "Nada na fila"}),
+        proximo ? el("div", {classe: "hero-conta", texto: falta(momento)}) : null,
+        el("div", {classe: "hero-titulo", texto: proximo ? tituloDe(proximo.dados) : "Aprove um vídeo ou peça um à IA na aba Criar."})),
+      proximo ? capaDaFila(proximo.dados.slug || proximo.nome.replace(/^\d+-|\.json$/g, ""), "capa-hero") : null),
     el("div", {classe: "hero-stats"},
       stat(String(aprovados.length), "aprovados"),
-      stat(fim ? `${fim.slice(8, 10)}/${fim.slice(5, 7)}` : "—", "fila até"),
-      stat(`${porDia}×`, "por dia")),
+      stat(fim ? `${fim.slice(8, 10)}/${fim.slice(5, 7)}` : "–", "fila até"),
+      stat(String(porDia), "por dia")),
     resumoDeHoje() || "");  // sem números ainda, replaceChildren(null) escrevia "null" na tela
   const lista = $("fila-lista"); lista.replaceChildren();
   ordem.forEach((item, indice) => {
     const d = item.dados;
-    const etiquetas = el("div", {classe: "etiquetas"},
+    // quem fez, quando sai e quanto dura numa linha só; cor só no que pede atenção
+    const meta = el("div", {classe: "meta"},
       ehDaIA(d) ? el("span", {classe: "etiqueta ia", texto: d.pedido_celular ? "IA · seu pedido" : "IA"}) :
         d.tipo === "pronto" ? el("span", {classe: "etiqueta", texto: "seu vídeo"}) : null,
-      quando[item.nome] ? el("span", {classe: "etiqueta quando", texto: "sai " + quandoLegivel(quando[item.nome])}) : null,
+      quando[item.nome] ? el("span", {}, "sai ", el("span", {classe: "hora", texto: quandoLegivel(quando[item.nome])})) : null,
+      agendado(d) ? el("span", {}, "agendado ", el("span", {classe: "hora", texto: quandoLegivel(agendado(d))})) : null,
+      d.duracao_s ? el("span", {texto: `${Math.round(d.duracao_s)} s`}) : null);
+    const avisos = el("div", {classe: "etiquetas"},
       d.aprovado ? null : el("span", {classe: "etiqueta espera", texto: "esperando aprovação"}),
-      d.duracao_s ? el("span", {classe: d.duracao_s > LONGO_S ? "etiqueta espera" : "etiqueta",
-        texto: `${Math.round(d.duracao_s)} s` + (d.duracao_s > LONGO_S ? " · longo" : "")}) : null,
-      agendado(d) ? el("span", {classe: "etiqueta", texto: "agendado " + quandoLegivel(agendado(d))}) : null,
+      d.duracao_s > LONGO_S ? el("span", {classe: "etiqueta espera", texto: "longo para o canal"}) : null,
       marcas[(d.pronto || {}).sha256] > 1 ? el("span", {classe: "etiqueta alerta", texto: "repetido"}) : null);
-    const botao = (texto, rotulo, acao) => el("button", {type: "button", texto, "aria-label": rotulo, title: rotulo, onclick: acao});
+    const botao = (nome, rotulo, acao) => el("button", {type: "button", "aria-label": rotulo, title: rotulo, onclick: acao}, icone(nome));
     const acoes = el("div", {classe: "acoes"},
       el("button", {type: "button", classe: "aprovar " + (d.aprovado ? "ligado" : "desligado"),
-        texto: d.aprovado ? "✓ Aprovado" : "Aprovar", "aria-label": d.aprovado ? "Tirar aprovação" : "Aprovar",
-        onclick: () => mudarAprovacao(item, !d.aprovado)}),
+        "aria-label": d.aprovado ? "Tirar aprovação" : "Aprovar", onclick: () => mudarAprovacao(item, !d.aprovado)},
+        d.aprovado ? icone("certo") : null, d.aprovado ? "Aprovado" : "Aprovar"),
       el("div", {classe: "mover"},
-        botao("↑", "Subir", () => mover(indice, -1)),
-        botao("↓", "Descer", () => mover(indice, 1)),
-        botao("⤒", "Postar primeiro", () => mover(indice, -indice)),
-        botao("✎", "Mudar o título", () => editarTitulo(item))));
-    lista.append(el("div", {classe: "cartao item" + (d.aprovado ? "" : " apagado") + (item === proximo ? " vez" : "")},
+        botao("cima", "Subir", () => mover(indice, -1)),
+        botao("baixo", "Descer", () => mover(indice, 1)),
+        botao("primeiro", "Postar primeiro", () => mover(indice, -indice)),
+        botao("lapis", "Mudar o título", () => editarTitulo(item))));
+    lista.append(el("div", {classe: "cartao item" + (item === proximo ? " vez" : "")},
       el("div", {classe: "linha-item"}, el("span", {classe: "numero", texto: String(indice + 1)}),
-        el("div", {classe: "titulo-item", texto: tituloDe(d)}), capaDaFila(d.slug || item.nome.replace(/^\d+-|\.json$/g, ""))),
-      etiquetas, acoes));
+        el("div", {classe: "item"}, el("div", {classe: "titulo-item", texto: tituloDe(d)}), meta),
+        capaDaFila(d.slug || item.nome.replace(/^\d+-|\.json$/g, ""))),
+      avisos, acoes));
   });
   if (!ordem.length) lista.append(el("p", {classe: "suave", texto: "A fila está vazia. Peça um vídeo à IA ou envie o seu na aba Criar."}));
 }
 
 // capa pequena do vídeo (perfis/<canal>/capas/<slug>.jpg, feita pelo PC ou pela nuvem): entra como data: (CSP)
-function capaDaFila(slug) {
+function capaDaFila(slug, classe = "capa-fila") {
   const nome = `${slug}.jpg`, sha = (estado.listaCapas || {})[nome];
   if (!sha) return null;
-  const img = el("img", {classe: "capa-fila", alt: ""});
+  const img = el("img", {classe, alt: ""});
   const pronta = estado.capas[sha];
   if (pronta) img.src = pronta;
   else (estado.capas[sha + ":carregando"] ||= gh("GET", `/repos/${estado.repo}/contents/${base()}/capas/${encodeURIComponent(nome)}?ref=${estado.ramo}`)
@@ -371,9 +399,10 @@ function resumoDeHoje() {
   const partes = [deHoje.length ? `${deHoje.length} ${deHoje.length === 1 ? "vídeo" : "vídeos"} no ar · ${fmt(views)} visualizações` :
     "nenhum vídeo saiu ainda", `${novos} ${novos === 1 ? "comentário novo" : "comentários novos"}`];
   return el("button", {type: "button", classe: "hero-hoje", onclick: () => abrirAba(esperando ? "comentarios" : "numeros")},
-    el("span", {classe: "rotulo", texto: "Hoje"}), el("span", {texto: partes.join(" · ")}),
-    esperando ? el("span", {classe: "hero-conta", texto: `${esperando} sem resposta →`}) : null,
-    el("span", {classe: "suave-escuro", texto: n.atualizado ? "números de " + quandoLegivel(n.atualizado) : ""}));
+    el("span", {classe: "rotulo", texto: "Hoje"}),
+    el("span", {classe: "hero-hoje-dir"}, esperando ? `${esperando} sem resposta` : "", icone("direita")),
+    el("span", {classe: "hero-hoje-texto", texto: partes.join(" · ")}),
+    n.atualizado ? el("span", {classe: "suave-escuro", texto: "números de " + quandoLegivel(n.atualizado)}) : null);
 }
 
 async function salvarFila(itens, mensagem) {
@@ -419,7 +448,7 @@ function desenharEnviar() {
   const lista = $("recebidos"); lista.replaceChildren();
   for (const r of estado.recebidos.slice(0, 10))
     lista.append(el("div", {classe: "cartao recebido"},
-      el("span", {classe: "status " + (r.ok ? "ok" : "erro"), texto: r.ok ? "✓" : "!", "aria-hidden": "true"}),
+      el("span", {classe: "status " + (r.ok ? "ok" : "erro"), "aria-hidden": "true"}, icone(r.ok ? "certo" : "x")),
       el("div", {classe: "item"},
         el("div", {classe: "titulo-item", texto: r.titulo || r.arquivo || "vídeo"}),
         el("div", {classe: r.ok ? "ok-texto" : "erro", texto: r.ok ? `na fila${r.aprovado ? ", aprovado" : ", esperando aprovação"} · ${r.quando}` : `recusado: ${r.motivo}`}))));
@@ -471,7 +500,7 @@ async function enviar() {
         aprovar: $("aprovar").checked, arquivo: arquivo.name, enviado_em: new Date().toISOString()})},
     ], `celular: vídeo novo (${titulo.slice(0, 60)})`, `entrada/${estado.canal}-${id}`);
     $("video").value = ""; $("titulo").value = ""; $("descricao").value = ""; contarTitulo(); mostrarPrevia();
-    mostrarEstado("Enviado! A nuvem confere o vídeo e põe na fila em 1 a 2 minutos. O resultado aparece em Recebidos.");
+    mostrarEstado("Enviado. A nuvem confere o vídeo e põe na fila em 1 a 2 minutos. O resultado aparece em Recebidos.");
     esperarRecebido(id);
   } catch (e) {
     mostrarEstado("Não enviou: " + e.message, true);
@@ -483,7 +512,7 @@ async function esperarRecebido(id, tentativa = 0) {
     const antes = estado.recebidos.length ? estado.recebidos[0].quando + estado.recebidos[0].titulo : "";
     const novos = (await lerJson(`${base()}/controle/celular.json`) || {}).recebidos || [];
     const agora = novos.length ? novos[0].quando + novos[0].titulo : "";
-    if (agora && agora !== antes) { await carregar(); aviso(novos[0].ok ? "Vídeo na fila!" : "Vídeo recusado: " + novos[0].motivo, !novos[0].ok); }
+    if (agora && agora !== antes) { await carregar(); aviso(novos[0].ok ? "Vídeo na fila" : "Vídeo recusado: " + novos[0].motivo, !novos[0].ok); }
     else esperarRecebido(id, tentativa + 1);
   }, 15000);
 }
@@ -551,13 +580,14 @@ function desenharNumeros() {
   const ficaram = medidos.length ? Math.round(medidos.reduce((a, v) => a + v.ficaram_pct * v.views, 0) /
     Math.max(1, medidos.reduce((a, v) => a + v.views, 0))) : null;
   kpis.append(kpi("Inscritos", fmt(canal.inscritos)),
-    kpi("Visualizações", curto(somaViews), `${videos.length} vídeos · ♥ ${fmt(curtidas)}`),
+    kpi("Visualizações", curto(somaViews), `${videos.length} vídeos · ${fmt(curtidas)} curtidas`),
     kpi("Ficaram", ficaram === null ? "—" : `${ficaram}%`, "não deslizaram no começo"));
 
   // visualizações por dia (o YouTube entrega com uns 2 dias de atraso)
   const dias = (n.dias || []).slice(-28);
   const maximo = Math.max(0, ...dias.map((d) => d.views));
-  grafico.append(el("div", {classe: "rotulo", texto: "Visualizações por dia"}));
+  grafico.append(el("div", {classe: "grafico-topo"}, el("b", {texto: "Visualizações por dia"}),
+    maximo ? el("span", {classe: "grafico-legenda", texto: "últimos 7 dias"}) : null));
   if (!maximo) {
     grafico.append(el("p", {classe: "suave", texto: "O YouTube ainda não entregou os números por dia (demora uns 2 dias)."}));
   } else {
@@ -568,7 +598,10 @@ function desenharNumeros() {
       barras.append(barra);
     }
     const sete = dias.slice(-7).reduce((a, d) => a + d.views, 0), inscritos = dias.slice(-7).reduce((a, d) => a + d.inscritos, 0);
-    grafico.append(barras, el("div", {classe: "suave", texto: `Últimos 7 dias com dados: ${fmt(sete)} visualizações e ${fmt(inscritos)} inscritos.`}));
+    const data = (d) => `${d.dia.slice(8)}/${d.dia.slice(5, 7)}`;
+    const eixo = el("div", {classe: "eixo"}, el("span", {texto: data(dias[0])}),
+      el("span", {texto: data(dias[Math.floor((dias.length - 1) / 2)])}), el("span", {texto: data(dias[dias.length - 1])}));
+    grafico.append(barras, eixo, el("div", {classe: "suave", texto: `Últimos 7 dias com dados: ${fmt(sete)} visualizações e ${fmt(inscritos)} inscritos`}));
   }
 
   // a regra que os números do canal já mostraram: vídeo curto vai mais longe
@@ -590,22 +623,25 @@ function desenharNumeros() {
     (a, b) => (b.publicado || "").localeCompare(a.publicado || ""));
   const melhor = Math.max(0, ...videos.map((v) => v.views));
   for (const v of ordem) {
+    const metricas = el("div", {classe: "metricas"},
+      el("span", {title: "visualizações"}, icone("olho"), fmt(v.views)),
+      el("span", {title: "curtidas"}, icone("coracao"), fmt(v.curtidas)),
+      el("span", {title: "comentários"}, icone("balao"), fmt(v.comentarios)),
+      v.duracao_s ? el("span", {title: "duração"}, icone("relogio"), `${v.duracao_s} s`) : null);
     const etiquetas = el("div", {classe: "etiquetas"},
-      el("span", {classe: "etiqueta", texto: `👁 ${fmt(v.views)}`}),
+      v.views === melhor && melhor ? el("span", {classe: "etiqueta ok", texto: "o mais visto"}) : null,
       v.ficaram_pct !== undefined ? el("span", {classe: v.ficaram_pct >= 60 ? "etiqueta ok" : v.ficaram_pct < 45 ? "etiqueta espera" : "etiqueta",
         texto: `ficaram ${v.ficaram_pct}%`}) : null,
-      el("span", {classe: "etiqueta", texto: `♥ ${fmt(v.curtidas)}`}),
-      el("span", {classe: "etiqueta", texto: `💬 ${fmt(v.comentarios)}`}),
       v.retencao_pct !== undefined ? el("span", {classe: "etiqueta", texto: `retenção ${String(v.retencao_pct).replace(".", ",")}%`}) : null,
       v.inscritos ? el("span", {classe: "etiqueta ok", texto: `+${fmt(v.inscritos)} ${v.inscritos === 1 ? "inscrito" : "inscritos"}`}) : null,
-      v.duracao_s ? el("span", {classe: v.duracao_s > LONGO_S ? "etiqueta espera" : "etiqueta", texto: `${v.duracao_s} s`}) : null);
+      v.duracao_s > LONGO_S ? el("span", {classe: "etiqueta espera", texto: "longo"}) : null);
     const capa = el("img", {classe: "capa", alt: "", loading: "lazy", src: `https://i.ytimg.com/vi/${encodeURIComponent(v.id)}/mqdefault.jpg`});
     lista.append(el("a", {classe: "cartao video link", href: `https://youtu.be/${encodeURIComponent(v.id)}`, target: "_blank", rel: "noopener noreferrer"},
       capa,
       el("div", {classe: "item"},
-        el("div", {classe: "titulo-item", texto: (v.views === melhor && melhor ? "🏆 " : "") + v.titulo}),
-        el("div", {classe: "suave", texto: v.publicado ? "postado " + haQuanto(v.publicado) : ""}),
-        etiquetas)));
+        el("div", {classe: "titulo-item", texto: v.titulo.replace(/ ?#shorts/i, "")}),
+        el("div", {classe: "suave pequeno", texto: v.publicado ? "postado " + haQuanto(v.publicado) : ""}),
+        metricas, etiquetas)));
   }
   if (!ordem.length) lista.append(el("p", {classe: "suave", texto: "Nenhum vídeo no canal ainda."}));
 }
@@ -644,7 +680,7 @@ async function atualizarAgora(botao) {
         return;
       }
     }
-    aviso("A nuvem ainda não respondeu. Veja a aba Links > Nuvem e tente de novo daqui a pouco.", true);
+    aviso("A nuvem ainda não respondeu. Veja as rodadas da nuvem no Monitor e tente de novo daqui a pouco.", true);
   } catch (e) { aviso(e.message, true); } finally { botao.disabled = false; }
 }
 
@@ -719,7 +755,7 @@ function desenharComentarios() {
       el("div", {classe: "autor", texto: c.do_canal ? "Você (canal)" : c.autor || "alguém"}),
       el("p", {classe: "texto-comentario", texto: c.texto}),
       el("div", {classe: "etiquetas"},
-        c.curtidas ? el("span", {classe: "etiqueta", texto: `♥ ${fmt(c.curtidas)}`}) : null,
+        c.curtidas ? el("span", {classe: "etiqueta", title: "curtidas"}, icone("coracao"), fmt(c.curtidas)) : null,
         c.resposta ? el("span", {classe: "etiqueta ok", texto: "respondido"}) : null,
         situacao ? el("span", {classe: situacao.classe, texto: situacao.texto}) : null),
       c.resposta ? el("p", {classe: "resposta-canal", texto: "Você: " + c.resposta}) : null);
@@ -732,7 +768,7 @@ function desenharComentarios() {
   }
   if (!mostrar.length) lista.append(el("p", {classe: "suave", texto: !todos.length ?
     "Nenhum comentário ainda (ou os números ainda não chegaram). Toque em Atualizar agora." :
-    "Tudo respondido. 👏 Responder rápido, na primeira hora, ajuda o vídeo a ir mais longe."}));
+    "Tudo respondido. Responder na primeira hora ajuda o vídeo a ir mais longe."}));
 
   // comentário novo num vídeo do canal (a pergunta para puxar conversa; fixar continua no app do YouTube)
   const videos = (n.videos || []).slice(0, 20);
@@ -754,7 +790,8 @@ function desenharHorarios() {
   const p = estado.perfil;
   rascunho = {horarios: horarios(p), dias: diasDoCanal(p), pausar: p.pausar_ate || ""};
   const quando = rascunho.dias.length === 7 ? "todo dia" : rascunho.dias.map((d) => DIAS[d]).join(", ");
-  $("horarios-resumo").textContent = `Agora: ${rascunho.horarios.length} por dia (${rascunho.horarios.join(", ")}), ${quando}.`;
+  const hs = rascunho.horarios, lista = hs.length > 1 ? hs.slice(0, -1).join(", ") + " e " + hs[hs.length - 1] : hs[0] || "";
+  $("horarios-resumo").textContent = `Agora: ${hs.length} por dia, ${lista}, ${quando}`;
   campos();
   const dias = $("dias"); dias.replaceChildren();
   DIAS.forEach((nome, i) => {
@@ -775,8 +812,8 @@ function campos() {
     const campo = el("input", {type: "time", value: h, "aria-label": `Horário ${i + 1}`});
     campo.addEventListener("change", () => { rascunho.horarios[i] = campo.value; campos(); });
     caixa.append(el("div", {classe: "horario"}, campo,
-      el("button", {type: "button", classe: "tirar", texto: "×", "aria-label": `Tirar ${h}`, title: "Tirar",
-        onclick: () => { rascunho.horarios.splice(i, 1); campos(); }})));
+      el("button", {type: "button", classe: "tirar", "aria-label": `Tirar ${h}`, title: "Tirar",
+        onclick: () => { rascunho.horarios.splice(i, 1); campos(); }}, icone("x"))));
   });
   caixa.hidden = !rascunho.horarios.length;
 }
@@ -835,7 +872,7 @@ function linhaSaude(titulo, s, extra) {
     el("span", {classe: "ponto " + (SINAL[s.sinal] || "espera"), "aria-hidden": "true"}),
     el("div", {classe: "item"},
       el("div", {classe: "rotulo", texto: titulo}),
-      el("div", {classe: "titulo-item", texto: s.frase}),
+      el("div", {classe: "titulo-item", texto: semPonto(s.frase)}),
       s.detalhe ? el("div", {classe: "suave", texto: s.detalhe}) : null, extra || null));
 }
 function saudeDoMonitor() {
@@ -897,9 +934,11 @@ function desenharMonitor() {
   const postadosHoje = Object.keys(estado.slots || {}).filter((k) => k.slice(0, 10) === hoje && estado.slots[k].slug).length;
   $("monitor-resumo").replaceChildren(
     el("div", {classe: "rotulo", texto: "Agora"}),
-    el("div", {classe: "hero-titulo monitor-frase", texto: problemas.length ?
+    el("div", {classe: "monitor-frase", texto: problemas.length ?
       `${problemas.length === 1 ? "1 parte precisa" : problemas.length + " partes precisam"} de você` :
       esperas.length ? "Funcionando, com " + (esperas.length === 1 ? "1 espera" : esperas.length + " esperas") : "Tudo funcionando"}),
+    el("div", {classe: "luzes"}, ...saude.map((i) => el("span", {},
+      el("span", {classe: "ponto " + (SINAL[i.s.sinal] || "espera"), "aria-hidden": "true"}), i.titulo))),
     el("div", {classe: "hero-stats"},
       el("div", {classe: "hero-stat"}, el("b", {texto: String(criadosHoje)}), el("span", {texto: "criados hoje"})),
       el("div", {classe: "hero-stat"}, el("b", {texto: String(postadosHoje)}), el("span", {texto: "postados hoje"})),
@@ -922,7 +961,7 @@ function desenharMonitor() {
       el("button", {type: "button", classe: "aprovar desligado", texto: "Aprovar", onclick: () => mudarAprovacao(naFila, true)
         .then(() => desenharMonitor())})) :
       v.youtube ? el("div", {classe: "acoes"}, el("a", {classe: "discreto botao-link", href: `https://youtu.be/${encodeURIComponent(v.youtube)}`,
-        target: "_blank", rel: "noopener noreferrer", texto: "Ver no YouTube ↗"})) : null;
+        target: "_blank", rel: "noopener noreferrer"}, "Ver no YouTube", icone("fora"))) : null;
     lista.append(el("div", {classe: "cartao item" + (v.erro ? " com-erro" : "")},
       el("div", {classe: "linha-item"}, el("div", {classe: "titulo-item", texto: v.titulo}), capa),
       el("div", {classe: "etiquetas"},
@@ -931,7 +970,7 @@ function desenharMonitor() {
         v.duracao_s ? el("span", {classe: v.duracao_s > LONGO_S ? "etiqueta espera" : "etiqueta", texto: `${Math.round(v.duracao_s)} s`}) : null,
         v.sozinha ? el("span", {classe: "etiqueta", texto: "leva automática"}) : null,
         el("span", {classe: "etiqueta", texto: "criado " + quandoLegivel(v.criado.slice(0, 16))})),
-      ...(v.pontos || []).map((t) => el("div", {classe: "suave ponto-revisao", texto: "• " + t})),
+      ...(v.pontos || []).map((t) => el("div", {classe: "ponto-revisao", texto: t})),
       acoes));
   }
   if (!videos.length) lista.append(el("p", {classe: "suave", texto: m ? "A IA ainda não criou vídeos neste canal." :
@@ -975,8 +1014,9 @@ function desenharCriar() {
   sistema.className = "cartao saude criar-sistema saude-" + (SINAL[pior.s.sinal] || "espera");
   sistema.replaceChildren(el("span", {classe: "ponto " + (SINAL[pior.s.sinal] || "espera"), "aria-hidden": "true"}),
     el("div", {classe: "item"}, el("div", {classe: "rotulo", texto: "Sistema agora"}),
-      el("div", {classe: "titulo-item", texto: saude.map((i) => i.s.frase).join(" ")}),
-      el("div", {classe: "suave", texto: "Tocar para abrir o Monitor →"})));
+      el("div", {classe: "titulo-item", texto: semPonto(saude.map((i) => i.s.frase).join(" "))})),
+    icone("direita"));
+  sistema.title = "Abrir o Monitor";
   $("criar-quando").textContent = estado.monitor ? "PC visto " + haQuanto(estado.monitor.atualizado) : "";
   const lista = $("criar-pedidos"); lista.replaceChildren();
   for (const p of pedidosComSituacao().slice(0, 10)) {
@@ -992,9 +1032,9 @@ function desenharCriar() {
         el("span", {classe: "etiqueta", texto: `${p.quantidade} ${p.quantidade === 1 ? "vídeo" : "vídeos"}`}),
         p.quando ? el("span", {classe: "etiqueta", texto: "pedido " + haQuanto(p.quando)}) : null),
       el("div", {classe: "suave", texto: p.texto || ""}),
-      ...(p.titulos || []).map((t) => el("div", {classe: "pedido-titulo", texto: "▸ " + t})),
+      ...(p.titulos || []).map((t) => el("div", {classe: "pedido-titulo", texto: t})),
       p.situacao === "pronto" ? el("div", {classe: "acoes"}, el("button", {type: "button", classe: "discreto",
-        texto: "Ver na Fila →", onclick: () => abrirAba("fila")})) : null,
+        onclick: () => abrirAba("fila")}, "Ver na Fila", icone("direita"))) : null,
       cancelavel ? el("div", {classe: "acoes"}, el("button", {type: "button", classe: "discreto",
         texto: "Cancelar pedido", onclick: () => cancelarPedido(p.id)})) : null));
   }
@@ -1057,9 +1097,9 @@ async function desenharLinks() {
       el("img", {classe: "capa", alt: "", loading: "lazy", src: `https://i.ytimg.com/vi/${encodeURIComponent(i.id)}/mqdefault.jpg`}),
       el("div", {classe: "item"},
         el("div", {classe: "titulo-item", texto: nome.charAt(0).toUpperCase() + nome.slice(1)}),
-        el("div", {classe: "etiquetas"},
-          i.quando ? el("span", {classe: "etiqueta", texto: quandoLegivel(i.quando)}) : null,
-          v ? el("span", {classe: "etiqueta", texto: `👁 ${fmt(v.views)}`}) : null))));
+        el("div", {classe: "metricas"},
+          i.quando ? el("span", {classe: "hora", texto: quandoLegivel(i.quando)}) : null,
+          v ? el("span", {title: "visualizações"}, icone("olho"), fmt(v.views)) : null))));
   }
   if (!itens.length) lista.append(el("p", {classe: "suave", texto: "Nenhum vídeo postado ainda."}));
   const rodadas = $("rodadas"); rodadas.replaceChildren();
