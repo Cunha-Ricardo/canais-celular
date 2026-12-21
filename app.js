@@ -126,7 +126,7 @@ async function entrar() {
 }
 
 function mostrar(tela) {
-  for (const id of ["tela-entrar", "tela-escolher", "tela-fila", "tela-enviar", "tela-numeros", "tela-comentarios", "tela-horarios", "tela-links"])
+  for (const id of ["tela-entrar", "tela-escolher", "tela-fila", "tela-enviar", "tela-numeros", "tela-comentarios", "tela-horarios", "tela-monitor"])
     $(id).hidden = id !== tela;
   const logado = tela.startsWith("tela-") && !["tela-entrar", "tela-escolher"].includes(tela);
   $("abas").hidden = !logado; $("botao-atualizar").hidden = !logado;
@@ -202,12 +202,13 @@ async function carregar() {
   estado.numeros = await lerJson(`${base()}/controle/numeros.json`);
   estado.pedidos = await lerJson(`${base()}/controle/pedidos.json`) || {};
   estado.respostas = await lerJson(`${base()}/controle/respostas.json`) || {};
+  estado.monitor = await lerJson(`${base()}/controle/monitor.json`);
   estado.listaCapas = Object.fromEntries((await listar(`${base()}/capas`)).map((a) => [a.name, a.sha]));
   aviso("");
   desenharTudo();
 }
 
-function desenharTudo() { desenharFila(); desenharEnviar(); desenharNumeros(); desenharComentarios(); desenharHorarios(); desenharLinks(); }
+function desenharTudo() { desenharFila(); desenharEnviar(); desenharNumeros(); desenharComentarios(); desenharHorarios(); desenharMonitor(); }
 
 // ---------- agenda (o mesmo de darkops/agenda.py) ----------
 const horarios = (p) => {
@@ -791,7 +792,165 @@ async function salvarHorarios() {
   } catch (e) { aviso("Não salvou: " + e.message, true); }
 }
 
-// ---------- Links ----------
+// ---------- Monitor (controle/monitor.json, gravado pelo PC a cada hora: darkops/monitor.py) ----------
+const SINAL = {ok: "ok", rodando: "rodando", espera: "espera", erro: "erro", desligada: "desligado"};
+// os horários de postar das últimas 48 h que já passaram (do mais novo para o mais velho), no fuso do canal
+function horariosPassados(p) {
+  const agora = agoraNoFuso(fuso(p)), dias = diasDoCanal(p);
+  const pausa = /^\d{4}-\d{2}-\d{2}$/.test(p.pausar_ate || "") ? p.pausar_ate : "";
+  const saida = [];
+  for (let n = 0; n < 3; n++) {
+    const dia = new Date(Date.parse(agora.slice(0, 10) + "T12:00:00Z") - n * 864e5);
+    const iso = dia.toISOString().slice(0, 10);
+    if (!dias.includes((dia.getUTCDay() + 6) % 7) || (pausa && iso <= pausa)) continue;
+    for (const h of [...horarios(p)].reverse()) if (`${iso} ${h}` <= agora) saida.push(`${iso} ${h}`);
+  }
+  return saida;
+}
+function horasDesde(momento) {
+  const ms = (s) => Date.parse(s.replace(" ", "T") + ":00Z");
+  return (ms(agoraNoFuso(fuso(estado.perfil))) - ms(momento)) / 36e5;
+}
+function saudePostagem() {
+  const slots = estado.slots || {}, ultimo = horariosPassados(estado.perfil)[0];
+  const temAprovado = estado.fila.some((i) => i.dados.aprovado === true);
+  const postados = Object.keys(slots).filter((k) => slots[k] && slots[k].slug).sort();
+  const ultimoPost = postados[postados.length - 1];
+  const cru = ultimoPost ? (estado.titulos[slots[ultimoPost].slug] || slots[ultimoPost].slug.replace(/-/g, " ")) : "";
+  const nome = cru.charAt(0).toUpperCase() + cru.slice(1);
+  const detalhe = ultimoPost ? `Último post: ${quandoLegivel(ultimoPost)} · ${nome}` : "Nenhum post anotado ainda.";
+  if (estado.perfil.pausar_ate && estado.perfil.pausar_ate >= agoraNoFuso(fuso(estado.perfil)).slice(0, 10))
+    return {sinal: "espera", frase: `Pausada até ${estado.perfil.pausar_ate.split("-").reverse().join("/")}.`, detalhe};
+  if (!ultimo || slots[ultimo]) return {sinal: "ok", frase: "Postando nos horários certos.", detalhe};
+  if (!temAprovado) return {sinal: "erro", frase: `O post de ${quandoLegivel(ultimo)} não saiu: não há vídeo aprovado na fila.`, detalhe};
+  if (horasDesde(ultimo) < JANELA_SLOT_H)
+    return {sinal: "rodando", frase: `O post de ${quandoLegivel(ultimo)} está saindo (a nuvem tem até ${JANELA_SLOT_H} h).`, detalhe};
+  return {sinal: "erro", frase: `O post de ${quandoLegivel(ultimo)} não saiu. Veja as rodadas da nuvem abaixo.`, detalhe};
+}
+function linhaSaude(titulo, s, extra) {
+  return el("div", {classe: "cartao saude saude-" + (SINAL[s.sinal] || "espera")},
+    el("span", {classe: "ponto " + (SINAL[s.sinal] || "espera"), "aria-hidden": "true"}),
+    el("div", {classe: "item"},
+      el("div", {classe: "rotulo", texto: titulo}),
+      el("div", {classe: "titulo-item", texto: s.frase}),
+      s.detalhe ? el("div", {classe: "suave", texto: s.detalhe}) : null, extra || null));
+}
+function saudeDoMonitor() {
+  const m = estado.monitor;
+  const itens = [];
+  if (!m) {
+    itens.push({titulo: "PC", s: {sinal: "erro", frase: "O PC ainda não mandou o monitor.",
+      detalhe: "Ele manda a cada hora quando está ligado com a versão nova do app."}});
+  } else {
+    const horas = (Date.now() - Date.parse(m.atualizado)) / 36e5;
+    const parado = horas > (m.pc.parado_h || 2);
+    itens.push({titulo: "PC", s: parado ?
+      {sinal: "erro", frase: `Sem notícia do PC ${haQuanto(m.atualizado)}.`,
+        detalhe: "Com o PC desligado a IA não cria vídeos (a postagem continua pela nuvem)."} :
+      {sinal: m.pc.n8n ? "ok" : "erro", frase: m.pc.n8n ? "Ligado e com o n8n de pé." : "Ligado, mas o n8n está parado.",
+        detalhe: `Visto ${haQuanto(m.atualizado)} · app ${m.app}`}});
+    const pr = m.producao || {};
+    const extra = pr.ligada ? `${pr.por_dia} por dia · ${pr.esperando} esperando aprovação (para em ${pr.espera_max})` : "";
+    itens.push({titulo: "Vídeos automáticos", s: {sinal: parado && pr.ligada ? "erro" : pr.sinal, frase: pr.frase,
+      detalhe: [pr.andamento, extra].filter(Boolean).join(" · ")}});
+    const me = m.melhoria || {};
+    if (me.ligada) {
+      const atrasada = me.proxima && me.proxima < agoraNoFuso(fuso(estado.perfil)).slice(0, 10);
+      const data = (iso) => iso ? iso.slice(0, 10).split("-").reverse().slice(0, 2).join("/") : "—";
+      itens.push({titulo: "Melhoria do prompt", s: {sinal: atrasada ? "espera" : "ok",
+        frase: me.ultima ? `A IA revisou o jeito de criar em ${data(me.ultima)}.` : "Ainda não rodou.",
+        detalhe: `A cada ${me.a_cada_dias} dias · próxima ${data(me.proxima)}` + (atrasada ? " (roda quando o PC ligar)" : "")}});
+    }
+  }
+  itens.push({titulo: "Postagem na nuvem", s: saudePostagem()});
+  return itens;
+}
+// o texto que a IA escreveu no prompt (Markdown simples) vira parágrafos, títulos e listas, sempre por textContent
+function textoSimples(caixa, texto) {
+  caixa.replaceChildren();
+  let lista = null;
+  const limpo = (t) => t.replace(/\*\*/g, "").replace(/`/g, "").trim();
+  for (const linha of String(texto || "").split("\n")) {
+    const t = linha.trim();
+    if (!t) { lista = null; continue; }
+    if (/^#+\s/.test(t)) { lista = null; caixa.append(el("h3", {texto: limpo(t.replace(/^#+\s*/, ""))})); continue; }
+    if (/^[-*]\s/.test(t)) {
+      if (!lista) { lista = el("ul"); caixa.append(lista); }
+      lista.append(el("li", {texto: limpo(t.slice(2))})); continue;
+    }
+    lista = null;
+    caixa.append(el("p", {classe: /^\*\*.*\*\*$/.test(t) ? "destaque" : "", texto: limpo(t)}));
+  }
+}
+function desenharMonitor() {
+  const m = estado.monitor;
+  $("monitor-quando").textContent = m ? "atualizado " + haQuanto(m.atualizado) : "";
+  const saude = saudeDoMonitor();
+  $("monitor-saude").replaceChildren(...saude.map((i) => linhaSaude(i.titulo, i.s)));
+  const problemas = saude.filter((i) => i.s.sinal === "erro"), esperas = saude.filter((i) => ["espera", "rodando"].includes(i.s.sinal));
+  $("alerta-monitor").hidden = !problemas.length;
+  const hoje = agoraNoFuso(fuso(estado.perfil)).slice(0, 10);
+  const criadosHoje = ((m && m.videos) || []).filter((v) => v.criado.slice(0, 10) === hoje).length;
+  const postadosHoje = Object.keys(estado.slots || {}).filter((k) => k.slice(0, 10) === hoje && estado.slots[k].slug).length;
+  $("monitor-resumo").replaceChildren(
+    el("div", {classe: "rotulo", texto: "Agora"}),
+    el("div", {classe: "hero-titulo monitor-frase", texto: problemas.length ?
+      `${problemas.length === 1 ? "1 parte precisa" : problemas.length + " partes precisam"} de você` :
+      esperas.length ? "Funcionando, com " + (esperas.length === 1 ? "1 espera" : esperas.length + " esperas") : "Tudo funcionando"}),
+    el("div", {classe: "hero-stats"},
+      el("div", {classe: "hero-stat"}, el("b", {texto: String(criadosHoje)}), el("span", {texto: "criados hoje"})),
+      el("div", {classe: "hero-stat"}, el("b", {texto: String(postadosHoje)}), el("span", {texto: "postados hoje"})),
+      el("div", {classe: "hero-stat"}, el("b", {texto: String((m && m.producao && m.producao.esperando) || 0)}),
+        el("span", {texto: "para aprovar"}))));
+  // vídeos que a IA criou
+  const lista = $("monitor-videos"); lista.replaceChildren();
+  const videos = (m && m.videos) || [];
+  const esperando = videos.filter((v) => v.situacao === "esperando aprovação").length;
+  $("monitor-contagem").textContent = videos.length ? `${videos.length} mais recentes · ${esperando} para aprovar` : "";
+  for (const v of videos) {
+    const naFila = estado.fila.find((i) => (i.dados.slug || i.nome.replace(/^\d+-|\.json$/g, "")) === v.slug);
+    const aprovado = naFila ? naFila.dados.aprovado === true : v.aprovado;
+    const situacao = v.youtube || v.situacao === "postado" ? "postado" : aprovado ? "na fila" : "esperando aprovação";
+    const capa = v.youtube ? el("img", {classe: "capa-fila", alt: "", loading: "lazy",
+      src: `https://i.ytimg.com/vi/${encodeURIComponent(v.youtube)}/mqdefault.jpg`}) : capaDaFila(v.slug);
+    const nota = typeof v.nota === "number" ? el("span", {classe: "etiqueta " + (v.nota >= 7 ? "ok" : "alerta"),
+      texto: `revisão ${v.nota}/10`}) : el("span", {classe: "etiqueta", texto: "sem revisão"});
+    const acoes = situacao === "esperando aprovação" && naFila ? el("div", {classe: "acoes"},
+      el("button", {type: "button", classe: "aprovar desligado", texto: "Aprovar", onclick: () => mudarAprovacao(naFila, true)
+        .then(() => desenharMonitor())})) :
+      v.youtube ? el("div", {classe: "acoes"}, el("a", {classe: "discreto botao-link", href: `https://youtu.be/${encodeURIComponent(v.youtube)}`,
+        target: "_blank", rel: "noopener noreferrer", texto: "Ver no YouTube ↗"})) : null;
+    lista.append(el("div", {classe: "cartao item" + (v.erro ? " com-erro" : "")},
+      el("div", {classe: "linha-item"}, el("div", {classe: "titulo-item", texto: v.titulo}), capa),
+      el("div", {classe: "etiquetas"},
+        el("span", {classe: "etiqueta " + (situacao === "postado" ? "ok" : situacao === "na fila" ? "quando" : "espera"), texto: situacao}),
+        nota,
+        v.duracao_s ? el("span", {classe: v.duracao_s > LONGO_S ? "etiqueta espera" : "etiqueta", texto: `${Math.round(v.duracao_s)} s`}) : null,
+        v.sozinha ? el("span", {classe: "etiqueta", texto: "leva automática"}) : null,
+        el("span", {classe: "etiqueta", texto: "criado " + quandoLegivel(v.criado.slice(0, 16))})),
+      ...(v.pontos || []).map((t) => el("div", {classe: "suave ponto-revisao", texto: "• " + t})),
+      acoes));
+  }
+  if (!videos.length) lista.append(el("p", {classe: "suave", texto: m ? "A IA ainda não criou vídeos neste canal." :
+    "Os vídeos aparecem aqui quando o PC mandar o monitor."}));
+  // levas
+  const levas = $("monitor-levas"); levas.replaceChildren();
+  for (const l of ((m && m.levas) || []).slice(0, 6)) {
+    const ok = l.feitos > 0 && l.feitos >= l.pedidos, nada = !l.feitos;
+    levas.append(el("div", {classe: "cartao rodada"},
+      el("span", {classe: "ponto " + (ok ? "ok" : nada ? "erro" : "rodando"), "aria-hidden": "true"}),
+      el("div", {classe: "item"},
+        el("div", {classe: "titulo-item", texto: `${l.feitos} de ${l.pedidos} ${l.pedidos === 1 ? "vídeo" : "vídeos"}`}),
+        el("div", {classe: "suave", texto: quandoLegivel(l.quando.slice(0, 16)) + (nada ? " · nenhum vídeo saiu" : "")}))));
+  }
+  if (!levas.children.length) levas.append(el("p", {classe: "suave", texto: "Nenhuma leva ainda."}));
+  const aprendeu = (m && m.melhoria && m.melhoria.aprendeu) || "";
+  $("monitor-aprendeu").hidden = !aprendeu;
+  textoSimples($("monitor-aprendeu-texto"), aprendeu);
+  desenharLinks();
+}
+
+// ---------- Postados e rodadas (dentro do Monitor) ----------
 async function desenharLinks() {
   const lista = $("links"); lista.replaceChildren();
   const porSlug = {};
@@ -801,7 +960,9 @@ async function desenharLinks() {
     .sort((a, b) => b.quando.localeCompare(a.quando));
   // título e visualizações de verdade vêm dos Números (o postados.json só tem o nome do arquivo)
   const doCanal = Object.fromEntries(((estado.numeros || {}).videos || []).map((v) => [v.id, v]));
-  for (const i of itens.slice(0, 30)) {
+  const mostrar = estado.maisPostados ? 30 : 8;
+  $("botao-mais-postados").hidden = itens.length <= mostrar;
+  for (const i of itens.slice(0, mostrar)) {
     const v = doCanal[i.id];
     const nome = (v && v.titulo) || estado.titulos[i.slug] || i.slug.replace(/-/g, " ");
     lista.append(el("a", {classe: "cartao video link", href: `https://youtu.be/${encodeURIComponent(i.id)}`, target: "_blank", rel: "noopener noreferrer"},
@@ -849,6 +1010,7 @@ document.addEventListener("DOMContentLoaded", () => {
       desenharNumeros();
     });
   $("botao-salvar-horarios").addEventListener("click", salvarHorarios);
+  $("botao-mais-postados").addEventListener("click", () => { estado.maisPostados = true; desenharLinks(); });
   $("botao-mais-horario").addEventListener("click", () => { if (rascunho.horarios.length < 8) { rascunho.horarios.push("12:00"); campos(); } });
   $("botao-sair").addEventListener("click", () => { if (confirm("Apagar a chave deste celular?")) sair(); });
   $("botao-atualizar").addEventListener("click", () => carregar().catch((e) => aviso(e.message, true)));
