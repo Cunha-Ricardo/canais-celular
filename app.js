@@ -1007,7 +1007,53 @@ function pedidosComSituacao() {
     situacao: "enviado", texto: pcParado() ? "O PC está desligado: o pedido espera ele ligar." :
       "Enviado. O PC pega em até 15 minutos."})}));
 }
+// ---------- Ideias de hoje (pauta do olheiro de tendências, montada no PC e enviada no monitor) ----------
+const URGENCIA = {hoje: ["espera", "em alta hoje"], semana: ["quando", "esta semana"], sempre: ["", "a qualquer hora"]};
+const FONTE = {tendencia: "Google", youtube: "YouTube", comentario: "comentários", calendario: "data do ano", canal: "o que já funcionou"};
+function temaDaIdeia(i) {  // o mesmo texto que o PC usa (olheiro.como_tema): o PC marca a ideia como usada por ele
+  const extra = ` (tipo ${i.tipo}${i.gancho ? `; capa: ${i.gancho}` : ""})`;
+  return i.tema.slice(0, 200 - extra.length) + extra;
+}
+function desenharPauta() {
+  const pauta = (estado.monitor || {}).pauta || {};
+  const ideias = (pauta.ideias || []).filter((i) => !i.usada).slice(0, 8);
+  $("pauta").hidden = !ideias.length;
+  if (!ideias.length) return;
+  $("pauta-quando").textContent = pauta.atualizado ? "feita " + haQuanto(pauta.atualizado) : "";
+  textoSimples($("pauta-resumo"), pauta.resumo || "");
+  const pedidas = new Set(((estado.criar || {}).pedidos || []).map((p) => p.ideia).filter(Boolean));
+  const lista = $("pauta-ideias"); lista.replaceChildren();
+  for (const i of ideias) {
+    const [classe, rotulo] = URGENCIA[i.urgencia] || URGENCIA.semana;
+    const longo = i.formato === "longo";
+    lista.append(el("div", {classe: "cartao item ideia"},
+      el("div", {classe: "titulo-item", texto: i.tema}),
+      el("div", {classe: "etiquetas"},
+        el("span", {classe: "etiqueta " + classe, texto: rotulo}),
+        el("span", {classe: "etiqueta", texto: i.tipo}),
+        longo ? el("span", {classe: "etiqueta quando", texto: "episódio longo"}) : null,
+        el("span", {classe: "etiqueta", texto: "fonte: " + (FONTE[i.fonte] || i.fonte)})),
+      i.gancho ? el("div", {classe: "ideia-capa", texto: `Capa: “${i.gancho}”`}) : null,
+      el("div", {classe: "ideia-porque", texto: i.por_que}),
+      el("div", {classe: "acoes"}, longo ?
+        el("span", {classe: "suave", texto: "Entra no episódio de sábado, se você não pedir outro tema."}) :
+        pedidas.has(i.id) ? el("span", {classe: "etiqueta ok", texto: "pedido"}) :
+        el("button", {type: "button", classe: "discreto", texto: "Pedir este vídeo", onclick: () => pedirIdeia(i)}))));
+  }
+}
+async function pedirIdeia(i) {
+  if (!confirm(`Pedir à IA o vídeo "${i.tema.slice(0, 90)}"? Usa o plano do Claude do PC.`)) return;
+  const agora = new Date();
+  const id = agora.toISOString().slice(0, 16).replace(/[-:T]/g, "") + "-" + Math.random().toString(36).slice(2, 6);
+  try {
+    await gravarPedidos((ps) => [...ps, {id, tema: temaDaIdeia(i), quantidade: 1, quando: agora.toISOString(), ideia: i.id}],
+      "celular: pedido de vídeo da pauta");
+    aviso(pcParado() ? "Pedido guardado. O PC está desligado: a IA começa quando ele ligar." : "Pedido enviado. O PC começa em até 15 minutos.");
+  } catch (e) { aviso("Não enviou o pedido: " + e.message, true); }
+  desenharCriar();
+}
 function desenharCriar() {
+  desenharPauta();
   const saude = saudeDoMonitor().slice(0, 2);  // PC e vídeos automáticos
   const pior = saude.find((i) => i.s.sinal === "erro") || saude.find((i) => ["espera", "rodando"].includes(i.s.sinal)) || saude[0];
   const sistema = $("criar-sistema");
