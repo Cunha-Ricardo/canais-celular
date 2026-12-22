@@ -413,3 +413,37 @@ textarea { resize: vertical; line-height: 22px; }
 .agente[open] .agente-mais { display: none; }
 .agente-detalhe { margin: 0; padding-top: 8px; border-top: 1px solid var(--linha); font-size: 14px; line-height: 20px; color: var(--texto-2); }
 .agente.saude-erro .agente-icone { background: var(--cartao); }
+
+/* ---------- aba Agentes: página de cada agente, revisor e uso do Claude ---------- */
+.agente-link { cursor: pointer; transition: background-color .15s ease; }
+.agente-link:hover { background: var(--elevado); }
+.agente-link:focus-visible, .atalho:focus-visible { outline: 2px solid var(--amarelo); outline-offset: 2px; }
+.agente-link .agente-mais { display: inline-flex; align-items: center; gap: 4px; text-decoration: none; }
+.agente-link .agente-mais .ic { width: 14px; height: 14px; }
+.voltar { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; margin: 16px 0 -8px -6px; padding: 0 8px 0 2px;
+  border: 0; border-radius: 10px; background: transparent; color: var(--texto-2); font: inherit; font-size: 15px; font-weight: 500; cursor: pointer; }
+.voltar svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.voltar:hover { background: var(--elevado); }
+.pagina-agente { margin-top: 8px; }
+.pagina-agente > .discreto { margin-top: 8px; }
+.atalho { display: flex; gap: 12px; align-items: center; margin: 8px 0; cursor: pointer; }
+.atalho .item { flex: 1; min-width: 0; gap: 2px; }
+.atalho > .ic { flex: none; width: 18px; height: 18px; color: var(--suave); }
+.atalho .titulo-item { overflow-wrap: anywhere; }
+.limite { display: grid; gap: 12px; margin: 8px 0; }
+.limite .titulo-aba { margin: 0; }
+.limite-janela { display: grid; gap: 4px; }
+.limite-rotulo { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; line-height: 20px; }
+.limite-rotulo b { font-weight: 500; font-variant-numeric: tabular-nums; }
+.limite-trilho { height: 6px; border-radius: 3px; background: var(--elevado); overflow: hidden; }
+.limite-cheio { height: 100%; border-radius: 3px; background: var(--ok-ponto); }
+.limite-cheio.perto { background: var(--espera-ponto); }
+.limite-cheio.acima { background: var(--erro-ponto); }
+.limite-nota { margin: 0; }
+.limite.travado { box-shadow: 0 0 0 1px var(--erro), var(--sombra); }
+.revisor-numeros { margin: 0 0 8px; padding: 12px 16px; border-top: 0; border-radius: 16px; background: var(--cartao); box-shadow: var(--sombra); }
+.revisor-numeros .hero-stat { border-left-color: var(--linha); }
+.revisor-numeros .hero-stat span { color: var(--suave); }
+.revisao .linha-item .item { flex: 1; min-width: 0; gap: 2px; }
+.ponto-revisao.erro::before { background: var(--erro-ponto); }
+.analise { padding: 4px 16px 16px; margin: 0; border-top: 0; }
