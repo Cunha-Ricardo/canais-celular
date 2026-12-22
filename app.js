@@ -227,6 +227,7 @@ async function carregar() {
   estado.pedidos = await lerJson(`${base()}/controle/pedidos.json`) || {};
   estado.respostas = await lerJson(`${base()}/controle/respostas.json`) || {};
   estado.monitor = await lerJson(`${base()}/controle/monitor.json`);
+  estado.despertador = undefined;  // relido ao abrir a página do Publicador
   estado.criar = await lerJson(`${base()}/controle/criar.json`) || {pedidos: []};
   estado.listaCapas = Object.fromEntries((await listar(`${base()}/capas`)).map((a) => [a.name, a.sha]));
   aviso("");
@@ -979,7 +980,20 @@ function desenharAgente() {
   for (const [id, pagina] of Object.entries(PAGINA_AGENTE)) $(pagina).hidden = id !== a.id;
   if (a.id === "revisor") desenharRevisor();
   if (a.id === "analista") desenharAnalista();
-  if (a.id === "publicador") desenharLinks();
+  if (a.id === "publicador") { desenharLinks(); desenharDespertador(); }
+}
+// o despertador do cron-job.org segue os horários de postar (celular.py despertador, a cada mudança de horário)
+async function desenharDespertador() {
+  const caixa = $("despertador");
+  if (estado.despertador === undefined) {
+    try { estado.despertador = await lerJson("controle/despertador.json"); } catch { estado.despertador = null; }
+  }
+  const d = estado.despertador;
+  caixa.hidden = !d;
+  if (!d) return;
+  caixa.replaceChildren(el("span", {classe: "ponto " + ({ok: "ok", erro: "erro"}[d.situacao] || "espera"), "aria-hidden": "true"}),
+    el("div", {classe: "item"}, el("div", {classe: "titulo-item", texto: "Despertador da nuvem"}),
+      el("div", {classe: "suave", texto: semPonto(d.texto || "")})));
 }
 function desenharRevisor() {
   const revs = (estado.monitor && estado.monitor.revisoes) || [];
