@@ -228,6 +228,7 @@ async function carregar() {
   estado.pedidos = await lerJson(`${base()}/controle/pedidos.json`) || {};
   estado.respostas = await lerJson(`${base()}/controle/respostas.json`) || {};
   estado.monitor = await lerJson(`${base()}/controle/monitor.json`);
+  estado.revisarPedido = ((await lerJson(`${base()}/controle/revisar.json`)) || {}).id || "";
   estado.episodios = await lerJson(`${base()}/controle/episodios-nuvem.json`);  // gravado pelo episodio.yml
   estado.despertador = undefined;  // relido ao abrir a página do Publicador
   estado.criar = await lerJson(`${base()}/controle/criar.json`) || {pedidos: []};
@@ -1040,7 +1041,41 @@ async function desenharDespertador() {
     el("div", {classe: "item"}, el("div", {classe: "titulo-item", texto: "Despertador da nuvem"}),
       el("div", {classe: "suave", texto: semPonto(d.texto || "")})));
 }
+// "Revisar os que faltam": o celular grava o pedido em controle/revisar.json; o PC revisa na rotina de produção
+function desenharFaltam() {
+  const rv = (estado.monitor && estado.monitor.revisar) || null;
+  const caixa = $("revisor-faltam");
+  caixa.hidden = !rv;
+  if (!rv) return;
+  const faltam = rv.faltam || [], ped = rv.pedido || {}, meu = estado.revisarPedido || "";
+  $("revisor-faltam-contagem").textContent = faltam.length ? `${faltam.length} na fila` : "";
+  const lista = $("revisor-faltam-lista"); lista.replaceChildren();
+  for (const v of faltam.slice(0, 6))
+    lista.append(el("div", {classe: "cartao rodada"}, el("span", {classe: "ponto espera", "aria-hidden": "true"}),
+      el("div", {classe: "item"}, el("div", {classe: "titulo-item", texto: v.titulo}))));
+  if (faltam.length > 6) lista.append(el("p", {classe: "suave", texto: `E mais ${faltam.length - 6}.`}));
+  const esperando = meu && meu !== ped.atendido && meu !== ped.id;
+  const situacao = ped.situacao === "revisando" ? semPonto(ped.texto || "Revisando os vídeos que faltam") + ". O resultado aparece aqui quando terminar." :
+    esperando ? (ped.id === meu && ped.texto ? semPonto(ped.texto) + "." : "Pedido enviado. O PC revisa na próxima volta (até 15 min, com o PC ligado).") :
+    !faltam.length ? "Todos os vídeos prontos da fila já foram revisados." :
+    ped.texto ? `Último pedido: ${semPonto(ped.texto)}.` : "A IA assiste a 12 quadros de cada vídeo, até 12 por vez. Usa o plano do Claude do PC.";
+  $("revisor-faltam-situacao").textContent = situacao;
+  $("botao-revisar-faltam").hidden = !faltam.length || ped.situacao === "revisando" || esperando;
+}
+async function pedirRevisao() {
+  const n = ((estado.monitor && estado.monitor.revisar && estado.monitor.revisar.faltam) || []).length;
+  if (!n || !confirm(`Pedir ao revisor visual para revisar ${Math.min(n, 12)} ${n === 1 ? "vídeo" : "vídeos"}? Usa o plano do Claude do PC.`)) return;
+  const id = "r-" + new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "") + "-" + Math.random().toString(36).slice(2, 6);
+  try {
+    await gravar([{caminho: `${base()}/controle/revisar.json`, conteudo: json({id, quando: new Date().toISOString()})}],
+      "celular: revisar os vídeos que faltam");
+    estado.revisarPedido = id;
+    aviso("Pedido enviado. O PC revisa na próxima volta.");
+  } catch (e) { aviso("Não deu para enviar o pedido: " + (e.message || e), true); }
+  desenharFaltam();
+}
 function desenharRevisor() {
+  desenharFaltam();
   const revs = (estado.monitor && estado.monitor.revisoes) || [];
   const semana = revs.filter((r) => r.quando && Date.now() - Date.parse(r.quando.replace(" ", "T")) < 7 * 864e5);
   const media = semana.length ? semana.reduce((s, r) => s + r.nota, 0) / semana.length : 0;
@@ -1399,6 +1434,7 @@ document.addEventListener("DOMContentLoaded", () => {
   $("criar-tema").addEventListener("input", contarTema);
   $("criar-sistema").addEventListener("click", () => abrirAba("monitor"));
   $("botao-voltar-agentes").addEventListener("click", voltarAgentes);
+  $("botao-revisar-faltam").addEventListener("click", pedirRevisao);
   $("agente-abrir-pauta").addEventListener("click", () => abrirAba("criar"));
   $("agente-abrir-comentarios").addEventListener("click", () => abrirAba("comentarios"));
   $("atalho-revisor").addEventListener("click", () => abrirAgente("revisor"));
