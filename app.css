@@ -392,3 +392,24 @@ textarea { resize: vertical; line-height: 22px; }
 .etiqueta .ic { width: 14px; height: 14px; }
 .saude > .item { flex: 1; }
 .opcao .ic, .criar-sistema > .ic { color: var(--suave); }
+
+/* ---------- equipe de IA (aba Monitor) ---------- */
+.equipe { display: grid; gap: 8px; }
+.agente { display: grid; gap: 8px; }
+.agente > summary { display: grid; gap: 8px; list-style: none; cursor: pointer; }
+.agente > summary::-webkit-details-marker { display: none; }
+.agente-topo { display: flex; gap: 12px; align-items: flex-start; }
+.agente-topo .item { flex: 1; min-width: 0; gap: 2px; }
+.agente-icone { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px;
+  border-radius: 10px; background: var(--elevado); color: var(--texto); }
+.agente-icone .ic { width: 18px; height: 18px; }
+.agente-papel { font-size: 13px; line-height: 18px; color: var(--suave); }
+.agente-ia { flex: none; }
+.agente-situacao { display: flex; gap: 8px; align-items: flex-start; font-size: 15px; line-height: 20px; font-weight: 500; }
+.agente-situacao .ponto { flex: none; margin-top: 6px; }
+.agente-meta { padding-left: 16px; font-size: 13px; line-height: 18px; color: var(--texto-2); }
+.agente-mais { justify-self: start; padding-left: 16px; font-size: 13px; line-height: 18px; font-weight: 500; color: var(--texto-2);
+  text-decoration: underline; text-underline-offset: 3px; }
+.agente[open] .agente-mais { display: none; }
+.agente-detalhe { margin: 0; padding-top: 8px; border-top: 1px solid var(--linha); font-size: 14px; line-height: 20px; color: var(--texto-2); }
+.agente.saude-erro .agente-icone { background: var(--cartao); }
