@@ -46,6 +46,7 @@ const ICONES = {
   olho: ["M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z", "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"],
   coracao: ["M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .5-4.5 2-1.5-1.5-2.7-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4 3 5.5l7 7z"],
   balao: ["M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"], relogio: ["M12 7v5l3 2", "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z"],
+  filme: ["M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z", "M10 9.5v5l4-2.5z"],
 };
 function icone(nome) {
   const ns = "http://www.w3.org/2000/svg", svg = document.createElementNS(ns, "svg");
@@ -227,6 +228,7 @@ async function carregar() {
   estado.pedidos = await lerJson(`${base()}/controle/pedidos.json`) || {};
   estado.respostas = await lerJson(`${base()}/controle/respostas.json`) || {};
   estado.monitor = await lerJson(`${base()}/controle/monitor.json`);
+  estado.episodios = await lerJson(`${base()}/controle/episodios-nuvem.json`);  // gravado pelo episodio.yml
   estado.despertador = undefined;  // relido ao abrir a página do Publicador
   estado.criar = await lerJson(`${base()}/controle/criar.json`) || {pedidos: []};
   estado.listaCapas = Object.fromEntries((await listar(`${base()}/capas`)).map((a) => [a.name, a.sha]));
@@ -912,7 +914,7 @@ function saudeDoMonitor() {
 }
 // ---------- equipe de IA (cada especialista com o que faz, o sinal, o que fez e quando roda de novo) ----------
 const ICONE_AGENTE = {pc: "pc", olheiro: "tendencia", roteirista: "lapis", revisor: "olho", analista: "grafico",
-  aprendizado: "alvo", comentarios: "balao", publicador: "nuvem"};
+  aprendizado: "alvo", comentarios: "balao", publicador: "nuvem", episodios: "filme"};
 function equipeDoMonitor() {
   const m = estado.monitor, saude = saudeDoMonitor();
   const pc = {id: "pc", nome: "PC e n8n", curto: "PC", papel: "Onde a equipe trabalha. Com ele desligado, só a postagem continua.",
@@ -927,6 +929,16 @@ function equipeDoMonitor() {
       const p = saudePostagem(), prox = proximos(estado.perfil, 1, estado.slots || {})[0];
       s = {sinal: p.sinal, frase: p.frase};
       extra = {feito: p.detalhe.replace(/^Último post: /, "Postou "), ultimo: "", proximo: prox ? quandoLegivel(prox) : ""};
+    } else if (a.id === "episodios") {  // feitos no servidor do GitHub: a situação vem da própria nuvem
+      const sit = (estado.episodios && estado.episodios.situacao) || null;
+      if (sit) {
+        s = {sinal: sit.sinal, frase: sit.frase};
+        extra = {feito: sit.feito || "", ultimo: sit.ultimo_em ? quandoLegivel(sit.ultimo_em.slice(0, 16).replace("T", " ")) : "",
+          proximo: sit.proxima_em ? quandoLegivel(sit.proxima_em) : ""};
+      }
+      const cheia = ((m.limite || {}).janelas || []).find((j) => j.uso >= 75);
+      if (cheia && s.sinal === "ok" && !(sit && sit.semana >= sit.por_semana))
+        s = {sinal: "espera", frase: `Esperando o plano do Claude ficar abaixo de 75% (${cheia.nome.toLowerCase()} renova ${cheia.renova}).`};
     } else if (parado && ["roteirista", "olheiro", "comentarios"].includes(a.id) && a.sinal !== "desligada") {
       s = {sinal: "espera", frase: "Parado até o PC ligar. " + a.frase};
     }
@@ -959,7 +971,8 @@ function cartaoAgente(a, aberto = false) {
 }
 // ---------- página de cada agente (dentro da aba Agentes) ----------
 const PAGINA_AGENTE = {revisor: "pagina-revisor", roteirista: "pagina-roteirista", analista: "pagina-analista",
-  olheiro: "pagina-olheiro", comentarios: "pagina-comentarios", publicador: "pagina-publicador"};
+  olheiro: "pagina-olheiro", comentarios: "pagina-comentarios", publicador: "pagina-publicador",
+  episodios: "pagina-episodios"};
 function abrirAgente(id) {
   estado.agente = id; estado.aba = "monitor";
   mostrar("tela-agente");
@@ -981,6 +994,38 @@ function desenharAgente() {
   if (a.id === "revisor") desenharRevisor();
   if (a.id === "analista") desenharAnalista();
   if (a.id === "publicador") { desenharLinks(); desenharDespertador(); }
+  if (a.id === "episodios") desenharEpisodios();
+}
+// episódios longos feitos na nuvem (episodio_nuvem.py): o que saiu e as rodadas do workflow
+async function desenharEpisodios() {
+  const feitos = $("episodios-feitos"); feitos.replaceChildren();
+  const lista = ((estado.episodios && estado.episodios.feitos) || []).slice(-8).reverse();
+  for (const f of lista) {
+    const naFila = estado.fila.find((i) => i.nome === f.arquivo);
+    const d = naFila ? naFila.dados : null;
+    const situacao = !d ? "já saiu da fila" : !d.aprovado ? "esperando a sua aprovação" :
+      agendado(d) ? "aprovado, sai " + quandoLegivel(agendado(d)) : "aprovado";
+    feitos.append(el("div", {classe: "cartao rodada"},
+      el("span", {classe: "ponto " + (d && !d.aprovado ? "espera" : "ok"), "aria-hidden": "true"}),
+      el("div", {classe: "item"},
+        el("div", {classe: "titulo-item", texto: d ? tituloDe(d) : f.arquivo.replace(/^nuvem-|\.json$/g, "").replace(/-/g, " ")}),
+        el("div", {classe: "suave", texto: `${situacao} · feito ${quandoLegivel(f.quando.slice(0, 16).replace("T", " "))}`}))));
+  }
+  if (!lista.length) feitos.append(el("p", {classe: "suave", texto: "Nenhum episódio feito na nuvem ainda."}));
+  const rodadas = $("episodios-rodadas"); rodadas.replaceChildren();
+  try {
+    const r = await gh("GET", `/repos/${estado.repo}/actions/workflows/episodio.yml/runs?per_page=6`);
+    for (const run of (r && r.workflow_runs) || []) {
+      const ok = run.conclusion === "success", rodando = run.status !== "completed";
+      const quando = new Date(run.created_at).toLocaleString("pt-BR", {dateStyle: "short", timeStyle: "short"});
+      rodadas.append(el("div", {classe: "cartao rodada"},
+        el("span", {classe: "ponto " + (rodando ? "rodando" : ok ? "ok" : "erro"), "aria-hidden": "true"}),
+        el("div", {classe: "item"},
+          el("div", {classe: "titulo-item", texto: run.event === "schedule" ? "Rodada da agenda" : "Rodada chamada à mão"}),
+          el("div", {classe: rodando ? "suave" : ok ? "ok-texto" : "erro", texto: `${rodando ? "rodando agora" : ok ? "deu certo" : "falhou"} · ${quando}`}))));
+    }
+    if (!rodadas.childElementCount) rodadas.append(el("p", {classe: "suave", texto: "Nenhuma rodada ainda."}));
+  } catch { rodadas.append(el("p", {classe: "suave", texto: "Para ver as rodadas, a chave precisa de Actions: Read-only."})); }
 }
 // o despertador do cron-job.org segue os horários de postar (celular.py despertador, a cada mudança de horário)
 async function desenharDespertador() {
