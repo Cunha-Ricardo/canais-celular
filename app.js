@@ -39,6 +39,10 @@ const ICONES = {
   cima: ["M12 19V5", "M5 12l7-7 7 7"], baixo: ["M12 5v14", "M19 12l-7 7-7-7"], primeiro: ["M5 4h14", "M18 14l-6-6-6 6", "M12 8v12"],
   lapis: ["M21.2 6.8a2.8 2.8 0 0 0-4-4L3.8 16.2a2 2 0 0 0-.5.8l-1.3 4.4a.5.5 0 0 0 .6.6l4.4-1.3a2 2 0 0 0 .8-.5z", "M15 5l4 4"],
   certo: ["M20 6 9 17l-5-5"], x: ["M18 6 6 18", "M6 6l12 12"], direita: ["m9 18 6-6-6-6"], fora: ["M7 7h10v10", "M7 17 17 7"],
+  tendencia: ["M3 17l6-6 4 4 8-8", "M14 7h7v7"], grafico: ["M3 3v18h18", "M18 17V9", "M13 17V5", "M8 17v-3"],
+  alvo: ["M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18", "M12 8a4 4 0 1 0 0 8 4 4 0 1 0 0-8", "M12 12h.01"],
+  nuvem: ["M17.5 19H9a7 7 0 1 1 6.7-9h1.8a4.5 4.5 0 1 1 0 9z"],
+  pc: ["M4 4h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z", "M8 21h8", "M12 17v4"],
   olho: ["M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z", "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"],
   coracao: ["M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .5-4.5 2-1.5-1.5-2.7-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4 3 5.5l7 7z"],
   balao: ["M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"], relogio: ["M12 7v5l3 2", "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z"],
@@ -905,6 +909,49 @@ function saudeDoMonitor() {
   itens.push({titulo: "Postagem na nuvem", s: saudePostagem()});
   return itens;
 }
+// ---------- equipe de IA (cada especialista com o que faz, o sinal, o que fez e quando roda de novo) ----------
+const ICONE_AGENTE = {pc: "pc", olheiro: "tendencia", roteirista: "lapis", revisor: "olho", analista: "grafico",
+  aprendizado: "alvo", comentarios: "balao", publicador: "nuvem"};
+function equipeDoMonitor() {
+  const m = estado.monitor, saude = saudeDoMonitor();
+  const pc = {id: "pc", nome: "PC e n8n", curto: "PC", papel: "Onde a equipe trabalha. Com ele desligado, só a postagem continua.",
+    ia: "", s: saude[0].s};
+  if (!m || !Array.isArray(m.equipe))  // PC com versão antiga: as partes de antes
+    return [pc, ...saude.slice(1).map((i) => ({id: i.titulo, nome: i.titulo, curto: i.titulo, papel: "", ia: "", s: i.s}))];
+  const parado = saude[0].s.sinal === "erro" && m;
+  const agentes = m.equipe.map((a) => {
+    let s = {sinal: a.sinal, frase: a.frase};
+    let extra = {};
+    if (a.id === "publicador") {  // a postagem é vista pelos horários da própria nuvem, não pelo que o PC sabia
+      const p = saudePostagem(), prox = proximos(estado.perfil, 1, estado.slots || {})[0];
+      s = {sinal: p.sinal, frase: p.frase};
+      extra = {feito: p.detalhe.replace(/^Último post: /, "Postou "), ultimo: "", proximo: prox ? quandoLegivel(prox) : ""};
+    } else if (parado && ["roteirista", "olheiro", "comentarios"].includes(a.id) && a.sinal !== "desligada") {
+      s = {sinal: "espera", frase: "Parado até o PC ligar. " + a.frase};
+    }
+    return {...a, ...extra, s};
+  });
+  return [pc, ...agentes];
+}
+function cartaoAgente(a) {
+  const sinal = SINAL[a.s.sinal] || "espera";
+  const meta = [a.feito && a.ultimo ? `${a.feito} · ${a.ultimo}` : a.feito || (a.ultimo ? "Último: " + a.ultimo : ""),
+    a.proximo ? "Próximo: " + a.proximo : ""].filter(Boolean);
+  const corpo = [
+    el("div", {classe: "agente-topo"},
+      el("span", {classe: "agente-icone"}, icone(ICONE_AGENTE[a.id] || "certo")),
+      el("div", {classe: "item"},
+        el("div", {classe: "titulo-item", texto: a.nome}),
+        a.papel ? el("div", {classe: "agente-papel", texto: a.papel}) : null),
+      a.ia ? el("span", {classe: "etiqueta agente-ia", texto: a.ia}) : null),
+    el("div", {classe: "agente-situacao"}, el("span", {classe: "ponto " + sinal, "aria-hidden": "true"}),
+      el("span", {texto: semPonto(a.s.frase || "")})),
+    ...meta.map((t) => el("div", {classe: "agente-meta", texto: t}))];
+  if (!a.detalhe) return el("div", {classe: "cartao agente saude-" + sinal}, ...corpo);
+  return el("details", {classe: "cartao agente saude-" + sinal},
+    el("summary", {}, ...corpo, el("span", {classe: "agente-mais", texto: "Ver o que fez"})),
+    el("p", {classe: "agente-detalhe", texto: a.detalhe}));
+}
 // o texto que a IA escreveu no prompt (Markdown simples) vira parágrafos, títulos e listas, sempre por textContent
 function textoSimples(caixa, texto) {
   caixa.replaceChildren();
@@ -925,9 +972,11 @@ function textoSimples(caixa, texto) {
 function desenharMonitor() {
   const m = estado.monitor;
   $("monitor-quando").textContent = m ? "atualizado " + haQuanto(m.atualizado) : "";
-  const saude = saudeDoMonitor();
-  $("monitor-saude").replaceChildren(...saude.map((i) => linhaSaude(i.titulo, i.s)));
-  const problemas = saude.filter((i) => i.s.sinal === "erro"), esperas = saude.filter((i) => ["espera", "rodando"].includes(i.s.sinal));
+  const saude = equipeDoMonitor();
+  $("monitor-saude").replaceChildren(...saude.map(cartaoAgente));
+  const ativos = saude.filter((i) => i.s.sinal !== "desligada");
+  $("equipe-contagem").textContent = `${ativos.length} trabalhando · ${ativos.filter((i) => i.s.sinal === "ok" || i.s.sinal === "rodando").length} em dia`;
+  const problemas = saude.filter((i) => i.s.sinal === "erro"), esperas = saude.filter((i) => i.s.sinal === "espera");
   $("alerta-monitor").hidden = !problemas.length;
   const hoje = agoraNoFuso(fuso(estado.perfil)).slice(0, 10);
   const criadosHoje = ((m && m.videos) || []).filter((v) => v.criado.slice(0, 10) === hoje).length;
@@ -938,7 +987,7 @@ function desenharMonitor() {
       `${problemas.length === 1 ? "1 parte precisa" : problemas.length + " partes precisam"} de você` :
       esperas.length ? "Funcionando, com " + (esperas.length === 1 ? "1 espera" : esperas.length + " esperas") : "Tudo funcionando"}),
     el("div", {classe: "luzes"}, ...saude.map((i) => el("span", {},
-      el("span", {classe: "ponto " + (SINAL[i.s.sinal] || "espera"), "aria-hidden": "true"}), i.titulo))),
+      el("span", {classe: "ponto " + (SINAL[i.s.sinal] || "espera"), "aria-hidden": "true"}), i.curto))),
     el("div", {classe: "hero-stats"},
       el("div", {classe: "hero-stat"}, el("b", {texto: String(criadosHoje)}), el("span", {texto: "criados hoje"})),
       el("div", {classe: "hero-stat"}, el("b", {texto: String(postadosHoje)}), el("span", {texto: "postados hoje"})),
