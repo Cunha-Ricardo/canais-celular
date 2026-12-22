@@ -447,3 +447,8 @@ textarea { resize: vertical; line-height: 22px; }
 .revisao .linha-item .item { flex: 1; min-width: 0; gap: 2px; }
 .ponto-revisao.erro::before { background: var(--erro-ponto); }
 .analise { padding: 4px 16px 16px; margin: 0; border-top: 0; }
+
+/* revisor visual: os vídeos sem revisão e o botão "Revisar os que faltam" (2026-12-22) */
+.revisor-faltam { margin-top: 16px; }
+.revisor-faltam .lista { margin: 8px 0 12px; }
+.revisor-faltam button { width: 100%; }
