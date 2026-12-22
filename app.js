@@ -1074,6 +1074,13 @@ async function pedirRevisao() {
   } catch (e) { aviso("Não deu para enviar o pedido: " + (e.message || e), true); }
   desenharFaltam();
 }
+// o link do vídeo avaliado: YouTube se já saiu; senão, o arquivo na nuvem (abre com o GitHub logado no navegador)
+function linkDoVideo(r) {
+  const link = String(r.link || "");
+  if (!/^https:\/\/(youtu\.be|github\.com)\//.test(link)) return null;
+  return el("a", {classe: "discreto botao-link link-video", href: link, target: "_blank", rel: "noopener noreferrer"},
+    icone(r.link_tipo === "youtube" ? "olho" : "nuvem"), r.link_tipo === "youtube" ? "Ver no YouTube" : "Ver o vídeo avaliado");
+}
 function desenharRevisor() {
   desenharFaltam();
   const revs = (estado.monitor && estado.monitor.revisoes) || [];
@@ -1102,6 +1109,7 @@ function desenharRevisor() {
         el("span", {classe: "etiqueta nota-revisao " + (r.nota >= 7 ? "ok" : "alerta"), texto: `nota ${String(r.nota).replace(".", ",")}/10`}),
         situacao ? el("span", {classe: "etiqueta " + situacao[0], texto: situacao[1]}) : null,
         r.formato === "longo" ? el("span", {classe: "etiqueta quando", texto: "episódio longo"}) : null),
+      linkDoVideo(r),
       ...(r.pontos || []).map((p) => el("div", {classe: "ponto-revisao" + (p.nivel === "erro" ? " erro" : ""), texto: p.texto})),
       r.mais ? el("div", {classe: "suave", texto: `e mais ${r.mais} ${r.mais === 1 ? "ponto" : "pontos"} menores`}) : null,
       naFila && naFila.dados.aprovado !== true ? el("div", {classe: "acoes"},
