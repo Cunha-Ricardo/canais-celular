@@ -150,7 +150,7 @@ async function entrar() {
 }
 
 function mostrar(tela) {
-  for (const id of ["tela-entrar", "tela-escolher", "tela-fila", "tela-criar", "tela-numeros", "tela-comentarios", "tela-horarios", "tela-monitor"])
+  for (const id of ["tela-entrar", "tela-escolher", "tela-fila", "tela-criar", "tela-numeros", "tela-comentarios", "tela-horarios", "tela-monitor", "tela-agente"])
     $(id).hidden = id !== tela;
   const logado = tela.startsWith("tela-") && !["tela-entrar", "tela-escolher"].includes(tela);
   $("abas").hidden = !logado; $("botao-atualizar").hidden = !logado;
@@ -933,7 +933,7 @@ function equipeDoMonitor() {
   });
   return [pc, ...agentes];
 }
-function cartaoAgente(a) {
+function cartaoAgente(a, aberto = false) {
   const sinal = SINAL[a.s.sinal] || "espera";
   const meta = [a.feito && a.ultimo ? `${a.feito} · ${a.ultimo}` : a.feito || (a.ultimo ? "Último: " + a.ultimo : ""),
     a.proximo ? "Próximo: " + a.proximo : ""].filter(Boolean);
@@ -947,10 +947,110 @@ function cartaoAgente(a) {
     el("div", {classe: "agente-situacao"}, el("span", {classe: "ponto " + sinal, "aria-hidden": "true"}),
       el("span", {texto: semPonto(a.s.frase || "")})),
     ...meta.map((t) => el("div", {classe: "agente-meta", texto: t}))];
-  if (!a.detalhe) return el("div", {classe: "cartao agente saude-" + sinal}, ...corpo);
-  return el("details", {classe: "cartao agente saude-" + sinal},
-    el("summary", {}, ...corpo, el("span", {classe: "agente-mais", texto: "Ver o que fez"})),
-    el("p", {classe: "agente-detalhe", texto: a.detalhe}));
+  if (aberto)  // no topo da página do agente: tudo à mostra
+    return el("div", {classe: "cartao agente saude-" + sinal}, ...corpo,
+      a.detalhe ? el("p", {classe: "agente-detalhe", texto: a.detalhe}) : null);
+  const abrir = () => abrirAgente(a.id);
+  return el("div", {classe: "cartao agente agente-link saude-" + sinal, role: "button", tabindex: "0",
+    "aria-label": "Abrir a página de " + a.nome, onclick: abrir,
+    onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); abrir(); } }},
+    ...corpo, el("span", {classe: "agente-mais"}, "Abrir a página", icone("direita")));
+}
+// ---------- página de cada agente (dentro da aba Agentes) ----------
+const PAGINA_AGENTE = {revisor: "pagina-revisor", roteirista: "pagina-roteirista", analista: "pagina-analista",
+  olheiro: "pagina-olheiro", comentarios: "pagina-comentarios", publicador: "pagina-publicador"};
+function abrirAgente(id) {
+  estado.agente = id; estado.aba = "monitor";
+  mostrar("tela-agente");
+  for (const b of $("abas").querySelectorAll("button")) b.classList.toggle("ativa", b.dataset.aba === "monitor");
+  if (location.hash !== "#agente-" + id) history.pushState({agente: id}, "", "#agente-" + id);
+  desenharAgente();
+  window.scrollTo(0, 0);
+}
+function voltarAgentes() {
+  if (location.hash.startsWith("#agente-")) history.back(); else abrirAba("monitor");
+}
+function desenharAgente() {
+  const a = equipeDoMonitor().find((i) => i.id === estado.agente);
+  if (!a) return abrirAba("monitor");
+  $("agente-nome").textContent = a.nome;
+  $("agente-ia").textContent = a.ia ? (a.ia === "sem IA" ? "Trabalha sem IA" : "Usa a IA " + a.ia) : "";
+  $("agente-cartao").replaceChildren(cartaoAgente(a, true));
+  for (const [id, pagina] of Object.entries(PAGINA_AGENTE)) $(pagina).hidden = id !== a.id;
+  if (a.id === "revisor") desenharRevisor();
+  if (a.id === "analista") desenharAnalista();
+  if (a.id === "publicador") desenharLinks();
+}
+function desenharRevisor() {
+  const revs = (estado.monitor && estado.monitor.revisoes) || [];
+  const semana = revs.filter((r) => r.quando && Date.now() - Date.parse(r.quando.replace(" ", "T")) < 7 * 864e5);
+  const media = semana.length ? semana.reduce((s, r) => s + r.nota, 0) / semana.length : 0;
+  const baixas = revs.filter((r) => r.nota < 7).length;
+  $("revisor-resumo").replaceChildren(
+    el("div", {classe: "hero-stat"}, el("b", {texto: semana.length ? media.toFixed(1).replace(".", ",") : "—"}), el("span", {texto: "nota média na semana"})),
+    el("div", {classe: "hero-stat"}, el("b", {texto: String(semana.length)}), el("span", {texto: "revisados na semana"})),
+    el("div", {classe: "hero-stat"}, el("b", {texto: String(baixas)}), el("span", {texto: "abaixo de 7"})));
+  $("revisor-contagem").textContent = revs.length ? `${revs.length} mais recentes` : "";
+  const lista = $("revisor-lista"); lista.replaceChildren();
+  for (const r of revs) {
+    const naFila = estado.fila.find((i) => (i.dados.slug || i.nome.replace(/^\d+-|\.json$/g, "")) === r.slug);
+    const yt = (estado.publicados || {})[r.slug] && estado.publicados[r.slug].youtube;
+    const capa = yt ? el("img", {classe: "capa-fila", alt: "", loading: "lazy",
+      src: `https://i.ytimg.com/vi/${encodeURIComponent(yt)}/mqdefault.jpg`}) : capaDaFila(r.slug);
+    const situacao = yt ? ["ok", "postado"] : naFila ? (naFila.dados.aprovado === true ? ["quando", "na fila"] :
+      ["espera", "esperando aprovação"]) : null;
+    lista.append(el("div", {classe: "cartao item revisao" + (r.nota < 6 ? " com-erro" : "")},
+      el("div", {classe: "linha-item"},
+        el("div", {classe: "item"}, el("div", {classe: "titulo-item", texto: r.titulo}),
+          el("div", {classe: "suave", texto: "revisado " + quandoLegivel(r.quando)})),
+        capa),
+      el("div", {classe: "etiquetas"},
+        el("span", {classe: "etiqueta nota-revisao " + (r.nota >= 7 ? "ok" : "alerta"), texto: `nota ${String(r.nota).replace(".", ",")}/10`}),
+        situacao ? el("span", {classe: "etiqueta " + situacao[0], texto: situacao[1]}) : null,
+        r.formato === "longo" ? el("span", {classe: "etiqueta quando", texto: "episódio longo"}) : null),
+      ...(r.pontos || []).map((p) => el("div", {classe: "ponto-revisao" + (p.nivel === "erro" ? " erro" : ""), texto: p.texto})),
+      r.mais ? el("div", {classe: "suave", texto: `e mais ${r.mais} ${r.mais === 1 ? "ponto" : "pontos"} menores`}) : null,
+      naFila && naFila.dados.aprovado !== true ? el("div", {classe: "acoes"},
+        el("button", {type: "button", classe: "aprovar desligado", texto: "Aprovar",
+          onclick: () => mudarAprovacao(naFila, true).then(() => desenharRevisor())})) : null));
+  }
+  if (!revs.length) lista.append(el("p", {classe: "suave", texto: estado.monitor && !estado.monitor.revisoes ?
+    "Atualize o app do PC para ver as revisões aqui." : "O revisor ainda não assistiu a nenhum vídeo."}));
+}
+function desenharAnalista() {
+  const me = (estado.monitor && estado.monitor.melhoria) || {};
+  textoSimples($("monitor-aprendeu-texto"), me.aprendeu || "A primeira análise sai às 22h.");
+  const lista = $("analista-historico"); lista.replaceChildren();
+  for (const h of me.historico || [])
+    lista.append(el("div", {classe: "cartao rodada"},
+      el("span", {classe: "ponto ok", "aria-hidden": "true"}),
+      el("div", {classe: "item"},
+        el("div", {classe: "titulo-item", texto: semPonto(h.resumo || "Análise sem resumo")}),
+        el("div", {classe: "suave", texto: quandoLegivel(String(h.quando).slice(0, 16).replace("T", " ")) +
+          (h.videos ? ` · ${h.videos} vídeos lidos` : "")}))));
+  if (!lista.children.length) lista.append(el("p", {classe: "suave", texto: "Nenhuma análise anterior ainda."}));
+}
+// uso do plano do Claude (o PC manda no monitor; acima do teto os agentes param até renovar)
+function desenharLimite() {
+  const l = (estado.monitor || {}).limite, caixa = $("limite-claude");
+  caixa.hidden = !(l && (l.janelas || []).length);
+  if (caixa.hidden) return;
+  caixa.classList.toggle("travado", !!l.travado);
+  caixa.replaceChildren(
+    el("div", {classe: "titulo-aba"}, el("div", {classe: "titulo-item", texto: "Uso do Claude"}),
+      el("span", {classe: "suave", texto: `teto de ${l.teto}%`})),
+    ...l.janelas.map((j) => {
+      const barra = el("div", {classe: "limite-cheio" + (j.uso >= l.teto ? " acima" : j.uso >= l.teto - 10 ? " perto" : "")});
+      barra.style.width = Math.min(100, j.uso) + "%";
+      return el("div", {classe: "limite-janela"},
+        el("div", {classe: "limite-rotulo"}, el("span", {texto: j.nome.charAt(0).toUpperCase() + j.nome.slice(1)}),
+          el("b", {texto: j.uso + "%"})),
+        el("div", {classe: "limite-trilho"}, barra),
+        el("div", {classe: "suave", texto: "renova " + j.renova}));
+    }),
+    el("p", {classe: "suave limite-nota", texto: l.travado ?
+      "Passou do teto: os agentes estão parados e voltam sozinhos quando a janela renovar." :
+      "Acima do teto, os agentes param sozinhos e voltam quando a janela renovar."}));
 }
 // o texto que a IA escreveu no prompt (Markdown simples) vira parágrafos, títulos e listas, sempre por textContent
 function textoSimples(caixa, texto) {
@@ -973,7 +1073,7 @@ function desenharMonitor() {
   const m = estado.monitor;
   $("monitor-quando").textContent = m ? "atualizado " + haQuanto(m.atualizado) : "";
   const saude = equipeDoMonitor();
-  $("monitor-saude").replaceChildren(...saude.map(cartaoAgente));
+  $("monitor-saude").replaceChildren(...saude.map((a) => cartaoAgente(a)));
   const ativos = saude.filter((i) => i.s.sinal !== "desligada");
   $("equipe-contagem").textContent = `${ativos.length} trabalhando · ${ativos.filter((i) => i.s.sinal === "ok" || i.s.sinal === "rodando").length} em dia`;
   const problemas = saude.filter((i) => i.s.sinal === "erro"), esperas = saude.filter((i) => i.s.sinal === "espera");
@@ -1035,10 +1135,21 @@ function desenharMonitor() {
         el("div", {classe: "suave", texto: quandoLegivel(l.quando.slice(0, 16)) + (nada ? " · nenhum vídeo saiu" : "")}))));
   }
   if (!levas.children.length) levas.append(el("p", {classe: "suave", texto: "Nenhuma leva ainda."}));
-  const aprendeu = (m && m.melhoria && m.melhoria.aprendeu) || "";
-  $("monitor-aprendeu").hidden = !aprendeu;
-  textoSimples($("monitor-aprendeu-texto"), aprendeu);
-  desenharLinks();
+  desenharLimite();
+  // atalho para a página do revisor visual (a mais usada antes de aprovar)
+  const rev = saude.find((i) => i.id === "revisor"), revs = (m && m.revisoes) || [];
+  const atalho = $("atalho-revisor");
+  atalho.hidden = !rev;
+  if (rev) {
+    const ultima = revs[0];
+    atalho.replaceChildren(el("span", {classe: "agente-icone"}, icone("olho")),
+      el("div", {classe: "item"}, el("div", {classe: "rotulo", texto: "Revisor visual"}),
+        el("div", {classe: "titulo-item", texto: ultima ? `Último: nota ${String(ultima.nota).replace(".", ",")} em “${ultima.titulo}”` :
+          semPonto(rev.s.frase)}),
+        el("div", {classe: "suave", texto: semPonto(rev.s.frase)})),
+      icone("direita"));
+  }
+  if (!$("tela-agente").hidden && estado.agente) desenharAgente();
 }
 
 // ---------- Criar (pedidos à IA em controle/criar.json; o PC atende e devolve a situação no monitor) ----------
@@ -1111,7 +1222,7 @@ function desenharCriar() {
     el("div", {classe: "item"}, el("div", {classe: "rotulo", texto: "Sistema agora"}),
       el("div", {classe: "titulo-item", texto: semPonto(saude.map((i) => i.s.frase).join(" "))})),
     icone("direita"));
-  sistema.title = "Abrir o Monitor";
+  sistema.title = "Abrir os Agentes";
   $("criar-quando").textContent = estado.monitor ? "PC visto " + haQuanto(estado.monitor.atualizado) : "";
   const lista = $("criar-pedidos"); lista.replaceChildren();
   for (const p of pedidosComSituacao().slice(0, 10)) {
@@ -1214,7 +1325,8 @@ async function desenharLinks() {
 
 // ---------- abas ----------
 function abrirAba(aba) {
-  estado.aba = aba;
+  estado.aba = aba; estado.agente = null;
+  if (location.hash.startsWith("#agente-")) history.replaceState(null, "", location.pathname + location.search);
   mostrar("tela-" + aba);
   for (const b of $("abas").querySelectorAll("button")) b.classList.toggle("ativa", b.dataset.aba === aba);
   window.scrollTo(0, 0);
@@ -1227,6 +1339,15 @@ document.addEventListener("DOMContentLoaded", () => {
   $("botao-pedir").addEventListener("click", pedir);
   $("criar-tema").addEventListener("input", contarTema);
   $("criar-sistema").addEventListener("click", () => abrirAba("monitor"));
+  $("botao-voltar-agentes").addEventListener("click", voltarAgentes);
+  $("agente-abrir-pauta").addEventListener("click", () => abrirAba("criar"));
+  $("agente-abrir-comentarios").addEventListener("click", () => abrirAba("comentarios"));
+  $("atalho-revisor").addEventListener("click", () => abrirAgente("revisor"));
+  $("atalho-revisor").addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); abrirAgente("revisor"); } });
+  window.addEventListener("popstate", () => {  // o voltar do celular sai da página do agente
+    const id = location.hash.startsWith("#agente-") ? location.hash.slice(8) : "";
+    if (id) { if (estado.agente !== id) abrirAgente(id); } else if (!$("tela-agente").hidden) abrirAba("monitor");
+  });
   for (const b of $("criar-modo").querySelectorAll("button")) b.addEventListener("click", () => mudarModo(b.dataset.modo));
   for (const b of $("criar-quantidade").querySelectorAll("button"))
     b.addEventListener("click", () => {
