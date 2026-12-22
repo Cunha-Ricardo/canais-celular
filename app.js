@@ -891,8 +891,14 @@ function saudeDoMonitor() {
       detalhe: "Ele manda a cada hora quando está ligado com a versão nova do app."}});
   } else {
     const horas = (Date.now() - Date.parse(m.atualizado)) / 36e5;
-    const parado = horas > (m.pc.parado_h || 2);
-    itens.push({titulo: "PC", s: parado ?
+    const nuvem = !!(m.pc || {}).nuvem;  // tudo na nuvem (producao.yml): o PC desligado não é erro
+    const parado = horas > (nuvem ? 26 : (m.pc.parado_h || 2));
+    if (nuvem) itens.push({titulo: "Nuvem", s: parado ?
+      {sinal: "erro", frase: `Sem rodada da nuvem ${haQuanto(m.atualizado)}.`,
+        detalhe: "Veja o workflow producao no GitHub (a chave do Claude pode ter vencido)."} :
+      {sinal: "ok", frase: "Tudo roda na nuvem. O PC pode ficar desligado.",
+        detalhe: `Última rodada ${haQuanto(m.atualizado)} · app ${m.app}`}});
+    else itens.push({titulo: "PC", s: parado ?
       {sinal: "erro", frase: `Sem notícia do PC ${haQuanto(m.atualizado)}.`,
         detalhe: "Com o PC desligado a IA não cria vídeos (a postagem continua pela nuvem)."} :
       {sinal: m.pc.n8n ? "ok" : "erro", frase: m.pc.n8n ? "Ligado e com o n8n de pé." : "Ligado, mas o n8n está parado.",
@@ -907,7 +913,8 @@ function saudeDoMonitor() {
       const data = (iso) => iso ? iso.slice(0, 10).split("-").reverse().slice(0, 2).join("/") : "—";
       itens.push({titulo: "Melhoria do prompt", s: {sinal: atrasada ? "espera" : "ok",
         frase: me.ultima ? `A IA revisou o jeito de criar em ${data(me.ultima)}.` : "Ainda não rodou.",
-        detalhe: `A cada ${me.a_cada_dias} dias · próxima ${data(me.proxima)}` + (atrasada ? " (roda quando o PC ligar)" : "")}});
+        detalhe: `A cada ${me.a_cada_dias} dias · próxima ${data(me.proxima)}` +
+          (atrasada ? (nuvem ? " (roda na próxima rodada da nuvem)" : " (roda quando o PC ligar)") : "")}});
     }
   }
   itens.push({titulo: "Postagem na nuvem", s: saudePostagem()});
@@ -918,8 +925,11 @@ const ICONE_AGENTE = {pc: "pc", olheiro: "tendencia", roteirista: "lapis", revis
   aprendizado: "alvo", comentarios: "balao", publicador: "nuvem", episodios: "filme"};
 function equipeDoMonitor() {
   const m = estado.monitor, saude = saudeDoMonitor();
-  const pc = {id: "pc", nome: "PC e n8n", curto: "PC", papel: "Onde a equipe trabalha. Com ele desligado, só a postagem continua.",
-    ia: "", s: saude[0].s};
+  const naNuvem = !!(m && (m.pc || {}).nuvem);
+  const pc = naNuvem ? {id: "pc", nome: "Nuvem (GitHub Actions)", curto: "Nuvem", ia: "", s: saude[0].s,
+    papel: "Onde a equipe trabalha. Vídeos do dia, pedidos, revisor, olheiro, analista e comentários rodam na nuvem; o PC pode ficar desligado."} :
+    {id: "pc", nome: "PC e n8n", curto: "PC", papel: "Onde a equipe trabalha. Com ele desligado, só a postagem continua.",
+      ia: "", s: saude[0].s};
   if (!m || !Array.isArray(m.equipe))  // PC com versão antiga: as partes de antes
     return [pc, ...saude.slice(1).map((i) => ({id: i.titulo, nome: i.titulo, curto: i.titulo, papel: "", ia: "", s: i.s}))];
   const parado = saude[0].s.sinal === "erro" && m;
@@ -953,7 +963,7 @@ function cartaoAgente(a, aberto = false) {
     a.proximo ? "Próximo: " + a.proximo : ""].filter(Boolean);
   const corpo = [
     el("div", {classe: "agente-topo"},
-      el("span", {classe: "agente-icone"}, icone(ICONE_AGENTE[a.id] || "certo")),
+      el("span", {classe: "agente-icone"}, icone(a.curto === "Nuvem" ? "nuvem" : ICONE_AGENTE[a.id] || "certo")),
       el("div", {classe: "item"},
         el("div", {classe: "titulo-item", texto: a.nome}),
         a.papel ? el("div", {classe: "agente-papel", texto: a.papel}) : null),
@@ -1261,7 +1271,7 @@ const SITUACAO_PEDIDO = {enviado: ["espera", "enviado"], esperando: ["espera", "
 const ehDaIA = (d) => !["pronto", "corte"].includes(d.tipo) && Array.isArray(d.cenas);
 function pcParado() {
   const m = estado.monitor;
-  return !m || (Date.now() - Date.parse(m.atualizado)) / 36e5 > ((m.pc || {}).parado_h || 2);
+  return !m || (Date.now() - Date.parse(m.atualizado)) / 36e5 > ((m.pc || {}).nuvem ? 26 : ((m.pc || {}).parado_h || 2));
 }
 function pedidosComSituacao() {
   const doPc = Object.fromEntries((((estado.monitor || {}).pedidos) || []).map((p) => [p.id, p]));
