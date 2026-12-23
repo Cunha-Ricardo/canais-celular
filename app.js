@@ -215,24 +215,32 @@ const base = () => `perfis/${estado.canal}`;
 
 async function carregar() {
   aviso("Carregando…");
-  estado.perfil = await lerJson(`${base()}/perfil.json`) || {};
+  // tudo ao mesmo tempo (2026-12-23): um pedido depois do outro, a abertura esperava uns 15 pedidos ao GitHub em fila
+  const ler = (caminho) => lerJson(`${base()}/${caminho}`);
+  const [perfil, lista, slots, publicados, celular, titulos, numeros, pedidos, respostas, monitor, revisar, episodios, criar, capas] =
+    await Promise.all([ler("perfil.json"), listar(`${base()}/fila`), ler("controle/slots.json"), ler("controle/estado.json"),
+      ler("controle/celular.json"), ler("controle/postados.json"), ler("controle/numeros.json"), ler("controle/pedidos.json"),
+      ler("controle/respostas.json"), ler("controle/monitor.json"), ler("controle/revisar.json"),
+      ler("controle/episodios-nuvem.json"),  // gravado pelo episodio.yml
+      ler("controle/criar.json"), listar(`${base()}/capas`)]);
+  estado.perfil = perfil || {};
   $("canal-nome").textContent = estado.perfil.nome || estado.canal;
-  const arquivos = (await listar(`${base()}/fila`)).filter((a) => a.name.endsWith(".json"));
-  estado.fila = (await Promise.all(arquivos.map(async (a) => ({nome: a.name, dados: await lerJson(`${base()}/fila/${a.name}`)}))))
+  const arquivos = lista.filter((a) => a.name.endsWith(".json"));
+  estado.fila = (await Promise.all(arquivos.map(async (a) => ({nome: a.name, dados: await ler(`fila/${a.name}`)}))))
     .filter((i) => i.dados);
-  estado.slots = await lerJson(`${base()}/controle/slots.json`) || {};
-  estado.publicados = await lerJson(`${base()}/controle/estado.json`) || {};
-  estado.recebidos = (await lerJson(`${base()}/controle/celular.json`) || {}).recebidos || [];
-  estado.titulos = await lerJson(`${base()}/controle/postados.json`) || {};
-  estado.numeros = await lerJson(`${base()}/controle/numeros.json`);
-  estado.pedidos = await lerJson(`${base()}/controle/pedidos.json`) || {};
-  estado.respostas = await lerJson(`${base()}/controle/respostas.json`) || {};
-  estado.monitor = await lerJson(`${base()}/controle/monitor.json`);
-  estado.revisarPedido = ((await lerJson(`${base()}/controle/revisar.json`)) || {}).id || "";
-  estado.episodios = await lerJson(`${base()}/controle/episodios-nuvem.json`);  // gravado pelo episodio.yml
+  estado.slots = slots || {};
+  estado.publicados = publicados || {};
+  estado.recebidos = (celular || {}).recebidos || [];
+  estado.titulos = titulos || {};
+  estado.numeros = numeros;
+  estado.pedidos = pedidos || {};
+  estado.respostas = respostas || {};
+  estado.monitor = monitor;
+  estado.revisarPedido = (revisar || {}).id || "";
+  estado.episodios = episodios;
   estado.despertador = undefined;  // relido ao abrir a página do Publicador
-  estado.criar = await lerJson(`${base()}/controle/criar.json`) || {pedidos: []};
-  estado.listaCapas = Object.fromEntries((await listar(`${base()}/capas`)).map((a) => [a.name, a.sha]));
+  estado.criar = criar || {pedidos: []};
+  estado.listaCapas = Object.fromEntries(capas.map((a) => [a.name, a.sha]));
   aviso("");
   desenharTudo();
 }
@@ -787,9 +795,10 @@ function desenharComentarios() {
   escolha.addEventListener("change", () => { estado.respondendo = {chave: "novo", video: escolha.value, texto: ""}; desenharComentarios(); });
   const alvo = escolha.value;
   const situacao = situacaoPedido(alvo);
-  novo.append(escolha, situacao ? el("span", {classe: situacao.classe, texto: situacao.texto}) : null,
+  // sem o filter, o append escrevia "null" embaixo da lista de vídeos quando não havia pedido em andamento
+  novo.append(...[escolha, situacao ? el("span", {classe: situacao.classe, texto: situacao.texto}) : null,
     caixaDeTexto("novo", "Publicar comentário", {video: alvo}),
-    el("p", {classe: "suave", texto: "Sai com o nome do canal. Para fixar, abra o comentário no app do YouTube e toque em Fixar."}));
+    el("p", {classe: "suave", texto: "Sai com o nome do canal. Para fixar, abra o comentário no app do YouTube e toque em Fixar."})].filter(Boolean));
 }
 
 // ---------- Horários ----------
