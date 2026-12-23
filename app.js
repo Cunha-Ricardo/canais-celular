@@ -39,7 +39,7 @@ const ICONES = {
   cima: ["M12 19V5", "M5 12l7-7 7 7"], baixo: ["M12 5v14", "M19 12l-7 7-7-7"], primeiro: ["M5 4h14", "M18 14l-6-6-6 6", "M12 8v12"],
   lapis: ["M21.2 6.8a2.8 2.8 0 0 0-4-4L3.8 16.2a2 2 0 0 0-.5.8l-1.3 4.4a.5.5 0 0 0 .6.6l4.4-1.3a2 2 0 0 0 .8-.5z", "M15 5l4 4"],
   certo: ["M20 6 9 17l-5-5"], x: ["M18 6 6 18", "M6 6l12 12"], direita: ["m9 18 6-6-6-6"], fora: ["M7 7h10v10", "M7 17 17 7"],
-  tendencia: ["M3 17l6-6 4 4 8-8", "M14 7h7v7"], grafico: ["M3 3v18h18", "M18 17V9", "M13 17V5", "M8 17v-3"],
+  tendencia: ["M3 17l6-6 4 4 8-8", "M14 7h7v7"], queda: ["M3 7l6 6 4-4 8 8", "M14 17h7v-7"], grafico:["M3 3v18h18", "M18 17V9", "M13 17V5", "M8 17v-3"],
   alvo: ["M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18", "M12 8a4 4 0 1 0 0 8 4 4 0 1 0 0-8", "M12 12h.01"],
   nuvem: ["M17.5 19H9a7 7 0 1 1 6.7-9h1.8a4.5 4.5 0 1 1 0 9z"],
   pc: ["M4 4h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z", "M8 21h8", "M12 17v4"],
@@ -574,6 +574,110 @@ function kpi(rotulo, valor, detalhe) {
     el("div", {classe: "kpi-valor", texto: valor}), detalhe ? el("div", {classe: "suave", texto: detalhe}) : null);
 }
 
+// ---------- gráfico das visualizações por dia ----------
+// escala "redonda" para as linhas de grade: degraus de 1, 2 ou 5 vezes uma potência de 10, uns 4 até o topo (a barra
+// mais alta fica perto do teto, sem um vão vazio em cima)
+function escala(maximo) {
+  const bruto = Math.max(1, maximo / 4), potencia = 10 ** Math.floor(Math.log10(bruto));
+  const passo = Math.max(1, [1, 2, 5, 10].map((m) => m * potencia).find((p) => p >= bruto));
+  return {passo, topo: Math.max(passo, Math.ceil(maximo / passo) * passo)};
+}
+// o eixo inteiro num estilo só: por extenso até 9.999 ("2.000"), depois "10 mil"
+const rotuloEscala = (v, topo) => !v ? "0" : topo >= 1e6 ? `${(v / 1e6).toLocaleString("pt-BR")} mi` :
+  topo >= 1e4 ? `${(v / 1e3).toLocaleString("pt-BR")} mil` : fmt(v);
+const SEMANA = [["no", "domingo"], ["na", "segunda"], ["na", "terça"], ["na", "quarta"], ["na", "quinta"], ["na", "sexta"], ["no", "sábado"]];
+const diaCurto = (dia) => `${dia.slice(8)}/${dia.slice(5, 7)}`;
+const diaDaSemana = (dia) => SEMANA[new Date(dia + "T12:00:00Z").getUTCDay()];
+const inscritosTexto = (k) => k ? ` · +${fmt(k)} ${k === 1 ? "inscrito" : "inscritos"}` : "";
+
+// Tocar (ou arrastar o dedo) numa barra mostra aquele dia; sem toque, a leitura é a semana contra a anterior. Com o
+// teclado, as setas andam pelos dias e o Esc volta à semana. Cada número também está na tabela embaixo: o toque
+// nunca é o único caminho até ele.
+function graficoDias(dias) {
+  const n = dias.length, melhor = Math.max(...dias.map((d) => d.views)), {passo, topo} = escala(melhor);
+  const soma = (xs, campo) => xs.reduce((a, d) => a + (d[campo] || 0), 0);
+  const semana = dias.slice(-7), anterior = n >= 14 ? dias.slice(-14, -7) : [];
+  const leitura = el("div", {classe: "leitura", "aria-live": "polite"});
+  const grade = el("div", {classe: "grade", "aria-hidden": "true"}), barras = el("div", {classe: "barras", "aria-hidden": "true"});
+  for (let v = 0; v <= topo; v += passo) {
+    const linha = el("div", {classe: "grade-linha" + (v ? "" : " base")}, el("span", {texto: rotuloEscala(v, topo)}));
+    linha.style.bottom = `${v / topo * 100}%`;
+    grade.append(linha);
+  }
+  for (const [i, d] of dias.entries()) {
+    const barra = el("div", {classe: "barra" + (i >= n - 7 ? " recente" : "")});
+    barra.style.height = d.views ? `max(2px, ${d.views / topo * 100}%)` : "0";
+    barras.append(barra);
+  }
+  const plot = el("div", {classe: "plot", tabindex: "0", role: "group",
+    "aria-label": "Visualizações por dia. Toque numa barra ou use as setas para ver cada dia."}, grade, barras);
+
+  let escolhido = null, arrastando = false;
+  function mostrar(i) {
+    escolhido = i;
+    barras.classList.toggle("com-escolha", i !== null);
+    for (const [k, b] of [...barras.children].entries()) b.classList.toggle("escolhida", k === i);
+    if (i === null) {
+      const total = soma(semana, "views"), antes = soma(anterior, "views");
+      const pct = antes ? Math.round((total - antes) / antes * 100) : null;
+      // nada nulo vai para o replaceChildren: ele escreveria "null" na tela
+      leitura.replaceChildren(...[el("div", {classe: "leitura-valor", texto: fmt(total)}),
+        el("div", {classe: "leitura-texto", texto: `visualizações nos últimos 7 dias${inscritosTexto(soma(semana, "inscritos"))}`}),
+        pct === null ? null : !pct ? el("span", {classe: "etiqueta", texto: "o mesmo que nos 7 dias anteriores"}) :
+          el("span", {classe: "etiqueta " + (pct > 0 ? "ok" : "espera")}, icone(pct > 0 ? "tendencia" : "queda"),
+            `${fmt(Math.abs(pct))}% ${pct > 0 ? "a mais" : "a menos"} que nos 7 dias anteriores`)].filter(Boolean));
+      return;
+    }
+    const d = dias[i], [prep, nome] = diaDaSemana(d.dia);
+    leitura.replaceChildren(...[el("div", {classe: "leitura-valor", texto: fmt(d.views)}),
+      el("div", {classe: "leitura-texto", texto: `visualizações ${prep} ${nome}, ${diaCurto(d.dia)}${inscritosTexto(d.inscritos)}`}),
+      d.views === melhor ? el("span", {classe: "etiqueta", texto: "o melhor dia do gráfico"}) : null].filter(Boolean));
+  }
+  const indice = (ev) => {
+    const r = barras.getBoundingClientRect();
+    return Math.min(n - 1, Math.max(0, Math.floor((ev.clientX - r.left) / r.width * n)));
+  };
+  plot.addEventListener("pointerdown", (ev) => {
+    const i = indice(ev);
+    if (ev.pointerType !== "mouse" && i === escolhido) { mostrar(null); return; }  // tocar de novo no mesmo dia volta à semana
+    arrastando = true;
+    mostrar(i);
+  });
+  plot.addEventListener("pointermove", (ev) => {
+    if (!arrastando && ev.pointerType !== "mouse") return;
+    const i = indice(ev);
+    if (i !== escolhido) mostrar(i);
+  });
+  for (const fim of ["pointerup", "pointercancel"]) plot.addEventListener(fim, () => { arrastando = false; });
+  plot.addEventListener("pointerleave", (ev) => { arrastando = false; if (ev.pointerType === "mouse") mostrar(null); });
+  plot.addEventListener("keydown", (ev) => {
+    const ultimo = n - 1, ir = {ArrowLeft: escolhido === null ? ultimo : Math.max(0, escolhido - 1),
+      ArrowRight: escolhido === null ? ultimo : Math.min(ultimo, escolhido + 1), Home: 0, End: ultimo, Escape: null}[ev.key];
+    if (ir === undefined) return;
+    ev.preventDefault();
+    mostrar(ir);
+  });
+  mostrar(null);
+
+  // o eixo de baixo com o primeiro dia, o do meio e o último, cada um embaixo da própria barra
+  const eixo = el("div", {classe: "eixo", "aria-hidden": "true"});
+  for (const i of new Set([0, Math.floor((n - 1) / 2), n - 1])) {
+    const rotulo = el("span", {classe: i === 0 ? "primeiro" : i === n - 1 ? "ultimo" : "", texto: diaCurto(dias[i].dia)});
+    if (i && i < n - 1) rotulo.style.left = `${(i + 0.5) / n * 100}%`;
+    eixo.append(rotulo);
+  }
+  const dica = el("p", {classe: "dica-toque", texto: matchMedia("(hover: hover)").matches ?
+    "Passe o mouse nas barras para ver cada dia." : "Toque numa barra para ver o dia."});
+  const tabela = el("details", {classe: "dias-tabela"}, el("summary", {texto: "Ver os números de cada dia"}),
+    el("table", {},
+      el("thead", {}, el("tr", {}, el("th", {scope: "col", texto: "Dia"}), el("th", {scope: "col", texto: "Visualizações"}),
+        el("th", {scope: "col", texto: "Inscritos"}))),
+      el("tbody", {}, ...[...dias].reverse().map((d) => el("tr", {},
+        el("th", {scope: "row", texto: `${diaDaSemana(d.dia)[1]}, ${diaCurto(d.dia)}`}),
+        el("td", {texto: fmt(d.views)}), el("td", {texto: d.inscritos ? `+${fmt(d.inscritos)}` : "0"}))))));
+  return [leitura, plot, eixo, dica, tabela];
+}
+
 function desenharNumeros() {
   const n = estado.numeros;
   const kpis = $("numeros-kpis"), grafico = $("numeros-grafico"), lista = $("numeros-videos"), dica = $("numeros-dica");
@@ -595,29 +699,22 @@ function desenharNumeros() {
   const retido = (v) => v.ficaram_pct === undefined ? -2 : v.views < 100 ? v.ficaram_pct / 1000 - 1 : v.ficaram_pct;
   const ficaram = medidos.length ? Math.round(medidos.reduce((a, v) => a + v.ficaram_pct * v.views, 0) /
     Math.max(1, medidos.reduce((a, v) => a + v.views, 0))) : null;
-  kpis.append(kpi("Inscritos", fmt(canal.inscritos)),
+  // os inscritos ganhos na última semana com dados (o YouTube entrega os dias com uns 2 de atraso)
+  const novos = (n.dias || []).slice(-7).reduce((a, d) => a + (d.inscritos || 0), 0);
+  kpis.append(kpi("Inscritos", fmt(canal.inscritos), novos ? `+${fmt(novos)} em 7 dias` : null),
     kpi("Visualizações", curto(somaViews), `${videos.length} vídeos · ${fmt(curtidas)} curtidas`),
     kpi("Ficaram", ficaram === null ? "—" : `${ficaram}%`, "não deslizaram no começo"));
 
   // visualizações por dia (o YouTube entrega com uns 2 dias de atraso)
-  const dias = (n.dias || []).slice(-28);
+  // os dias zerados do começo (antes do canal ter público) só empurravam as barras para o canto
+  const ultimos = (n.dias || []).slice(-28), dias = ultimos.slice(Math.max(0, ultimos.findIndex((d) => d.views > 0)));
   const maximo = Math.max(0, ...dias.map((d) => d.views));
   grafico.append(el("div", {classe: "grafico-topo"}, el("b", {texto: "Visualizações por dia"}),
     maximo ? el("span", {classe: "grafico-legenda", texto: "últimos 7 dias"}) : null));
   if (!maximo) {
     grafico.append(el("p", {classe: "suave", texto: "O YouTube ainda não entregou os números por dia (demora uns 2 dias)."}));
   } else {
-    const barras = el("div", {classe: "barras"});
-    for (const [n, d] of dias.entries()) {
-      const barra = el("div", {classe: "barra" + (n >= dias.length - 7 ? " recente" : ""), title: `${d.dia.slice(8)}/${d.dia.slice(5, 7)}: ${fmt(d.views)}`});
-      barra.style.height = Math.max(2, Math.round(d.views / maximo * 100)) + "%";
-      barras.append(barra);
-    }
-    const sete = dias.slice(-7).reduce((a, d) => a + d.views, 0), inscritos = dias.slice(-7).reduce((a, d) => a + d.inscritos, 0);
-    const data = (d) => `${d.dia.slice(8)}/${d.dia.slice(5, 7)}`;
-    const eixo = el("div", {classe: "eixo"}, el("span", {texto: data(dias[0])}),
-      el("span", {texto: data(dias[Math.floor((dias.length - 1) / 2)])}), el("span", {texto: data(dias[dias.length - 1])}));
-    grafico.append(barras, eixo, el("div", {classe: "suave", texto: `Últimos 7 dias com dados: ${fmt(sete)} visualizações e ${fmt(inscritos)} inscritos`}));
+    grafico.append(...graficoDias(dias));
   }
 
   // a regra que os números do canal já mostraram: vídeo curto vai mais longe
