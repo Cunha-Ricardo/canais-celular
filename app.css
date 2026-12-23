@@ -42,6 +42,9 @@ body { margin: 0; background: var(--fundo); color: var(--texto);
   padding-bottom: calc(84px + env(safe-area-inset-bottom)); -webkit-tap-highlight-color: transparent;
   -webkit-font-smoothing: antialiased; }
 [hidden] { display: none !important; }
+/* o que o navegador desenha sozinho também sai da paleta: seleção, cursor de texto e controles nativos (data, hora) */
+::selection { background: color-mix(in srgb, var(--amarelo) 42%, transparent); color: var(--texto); }
+input, textarea, select { caret-color: var(--texto); accent-color: var(--texto); }
 .hora { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 
 /* ícones: um só conjunto, traço de 1,75 */
@@ -368,7 +371,9 @@ textarea { resize: vertical; line-height: 22px; }
 .contador.so-ponto { top: 6px; left: calc(50% + 14px); min-width: 0; width: 10px; height: 10px; padding: 0; }
 
 @keyframes subir { from { opacity: 0; transform: translateY(8px); } }
-.aba:not([hidden]) { animation: subir .3s var(--curva); }
+@keyframes entrar { from { opacity: 0; transform: translateY(4px); } }
+/* trocar de aba: rápido (quem está no meio de uma tarefa não espera a animação) */
+.aba:not([hidden]) { animation: entrar .2s var(--curva); }
 
 @media (max-width: 400px) { .abas button { font-size: 10px; } }
 @media (max-width: 350px) { .abas .nome-longo { display: none; } .abas .nome-curto { display: inline; } }
@@ -416,14 +421,16 @@ textarea { resize: vertical; line-height: 22px; }
 
 /* ---------- aba Agentes: página de cada agente, revisor e uso do Claude ---------- */
 .agente-link { cursor: pointer; transition: background-color .15s ease; }
-.agente-link:hover { background: var(--elevado); }
-.agente-link:focus-visible, .atalho:focus-visible { outline: 2px solid var(--amarelo); outline-offset: 2px; }
+@media (hover: hover) { .agente-link:hover, .voltar:hover { background: var(--elevado); } }
+.agente-link:active, .atalho:active, .criar-sistema:active, .hero-hoje:active { background: var(--elevado); }
+.hero-hoje:active { background: rgba(255, 255, 255, .12); }
+/* o mesmo anel de foco do resto (no claro, o amarelo sobre o branco quase não aparecia) */
+.agente-link:focus-visible, .atalho:focus-visible { outline: 2px solid var(--foco); outline-offset: 2px; }
 .agente-link .agente-mais { display: inline-flex; align-items: center; gap: 4px; text-decoration: none; }
 .agente-link .agente-mais .ic { width: 14px; height: 14px; }
 .voltar { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; margin: 16px 0 -8px -6px; padding: 0 8px 0 2px;
   border: 0; border-radius: 10px; background: transparent; color: var(--texto-2); font: inherit; font-size: 15px; font-weight: 500; cursor: pointer; }
 .voltar svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
-.voltar:hover { background: var(--elevado); }
 .pagina-agente { margin-top: 8px; }
 .pagina-agente > .discreto { margin-top: 8px; }
 .atalho { display: flex; gap: 12px; align-items: center; margin: 8px 0; cursor: pointer; }
