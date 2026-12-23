@@ -271,19 +271,52 @@ textarea { resize: vertical; line-height: 22px; }
 .kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 8px; }
 .kpi { display: grid; gap: 4px; align-content: start; padding: 12px; }
 .kpi .rotulo { font-size: 12px; line-height: 16px; }
-.kpi-valor { font-size: 24px; line-height: 28px; font-weight: 500; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.kpi-valor { font-size: 24px; line-height: 28px; font-weight: 600; letter-spacing: -.01em; overflow-wrap: anywhere; }
 .kpi .suave { font-size: 12px; line-height: 16px; }
 .grafico-cartao { margin-bottom: 8px; }
 .grafico-topo { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .grafico-topo b { font-size: 15px; }
 .grafico-legenda { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; line-height: 16px; color: var(--suave); }
 .grafico-legenda::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--amarelo-grafico); }
-.barras { display: flex; align-items: flex-end; gap: 3px; height: 140px; margin: 16px 0 6px; border-bottom: 1px solid var(--linha-campo);
-  background: repeating-linear-gradient(to top, transparent 0 34px, var(--linha) 34px 35px); }
-.barra { flex: 1; min-width: 3px; border-radius: 3px 3px 0 0; background: color-mix(in srgb, var(--texto) 15%, transparent); }
+/* o gráfico (2026-12-23): a leitura em cima responde ao toque, a grade tem a escala na calha da direita e cada dia tem
+   uma coluna inteira para o dedo, não só a barra */
+.grafico-cartao { --calha: 48px; }
+.leitura { display: flex; flex-wrap: wrap; align-items: center; align-content: flex-start; gap: 4px 8px; min-height: 92px; margin-top: 12px; }
+.leitura-valor { flex-basis: 100%; font-size: 30px; line-height: 36px; font-weight: 600; letter-spacing: -.02em; }
+.leitura-texto { font-size: 14px; line-height: 20px; color: var(--texto-2); }
+.plot { position: relative; height: 148px; margin: 8px 0 10px; touch-action: pan-y; user-select: none; -webkit-user-select: none;
+  border-radius: 6px; cursor: crosshair; }
+.plot:focus-visible { outline: 2px solid var(--foco); outline-offset: 4px; }
+.grade, .barras { position: absolute; top: 8px; right: var(--calha); bottom: 0; left: 0; }
+.grade-linha { position: absolute; left: 0; right: 0; border-top: 1px solid var(--linha); }
+.grade-linha.base { border-top-color: var(--linha-campo); }
+.grade-linha span { position: absolute; left: calc(100% + 8px); top: -8px; font: 11px/16px var(--mono); color: var(--suave);
+  font-variant-numeric: tabular-nums; white-space: nowrap; }
+.barras { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); column-gap: 2px; align-items: end; }
+.barra { justify-self: center; width: min(100%, 24px); border-radius: 4px 4px 0 0; background: color-mix(in srgb, var(--texto) 16%, transparent);
+  transition: opacity .15s var(--curva), background-color .15s var(--curva); }
 .barra.recente { background: var(--amarelo-grafico); }
-.eixo { display: flex; justify-content: space-between; font: 11px/16px var(--mono); color: var(--suave); }
-.grafico-cartao > .suave { margin-top: 12px; }
+.barras.com-escolha .barra:not(.escolhida) { opacity: .4; }
+.barra.escolhida:not(.recente) { background: color-mix(in srgb, var(--texto) 55%, transparent); }
+.eixo { position: relative; height: 16px; margin-right: var(--calha); font: 11px/16px var(--mono); color: var(--suave); }
+.eixo span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; }
+.eixo .primeiro { left: 0; transform: none; }
+.eixo .ultimo { right: 0; transform: none; }
+.dica-toque { margin: 8px 0 0; font-size: 12px; line-height: 16px; color: var(--suave); }
+.dias-tabela { margin-top: 12px; border-top: 1px solid var(--linha); }
+.dias-tabela summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding-top: 4px;
+  list-style: none; cursor: pointer; font-size: 14px; font-weight: 500; color: var(--texto-2); }
+.dias-tabela summary::-webkit-details-marker { display: none; }
+.dias-tabela summary::after { content: ""; flex: none; width: 7px; height: 7px; margin-right: 4px; border-right: 1.75px solid var(--suave);
+  border-bottom: 1.75px solid var(--suave); transform: rotate(45deg) translateY(-2px); transition: transform .2s var(--curva); }
+.dias-tabela[open] summary::after { transform: rotate(-135deg) translateY(-2px); }
+.dias-tabela table { width: 100%; border-collapse: collapse; font-size: 14px; line-height: 20px; }
+.dias-tabela th, .dias-tabela td { padding: 8px 0; border-bottom: 1px solid var(--linha); text-align: right; font-weight: 400;
+  font-variant-numeric: tabular-nums; }
+.dias-tabela th[scope="row"], .dias-tabela thead th:first-child { text-align: left; }
+.dias-tabela thead th { padding-top: 4px; font-size: 12px; line-height: 16px; color: var(--suave); font-weight: 500; }
+.dias-tabela td { padding-left: 12px; }
+.dias-tabela tr:last-child > * { border-bottom: 0; }
 .dica .rotulo { margin-bottom: 4px; }
 .dica p { margin: 4px 0; font-size: 15px; line-height: 22px; }
 .alerta-cartao { background: var(--espera-fundo); color: var(--espera); font-size: 14px; box-shadow: none; }
