@@ -344,7 +344,8 @@ function desenharFila() {
         proximo ? el("div", {classe: "hero-linha"}, el("span", {classe: "hero-dia", texto: diaProximo}),
           el("span", {classe: "hero-hora", texto: horaProximo})) : el("div", {classe: "hero-vazio", texto: "Nada na fila"}),
         proximo ? el("div", {classe: "hero-conta", texto: falta(momento)}) : null,
-        el("div", {classe: "hero-titulo", texto: proximo ? tituloDe(proximo.dados) : "Aprove um vídeo ou peça um à IA na aba Criar."})),
+        el("div", {classe: "hero-titulo", texto: proximo ? tituloDe(proximo.dados) : "Aprove um vídeo ou peça um à IA na aba Criar."}),
+        proximo ? postarAgoraOuPedido(proximo) : null),
       proximo ? capaDaFila(proximo.dados.slug || proximo.nome.replace(/^\d+-|\.json$/g, ""), "capa-hero") : null),
     el("div", {classe: "hero-stats"},
       stat(String(aprovados.length), "aprovados"),
@@ -382,6 +383,31 @@ function desenharFila() {
       avisos, acoes));
   });
   if (!ordem.length) lista.append(el("p", {classe: "suave", texto: "A fila está vazia. Peça um vídeo à IA ou envie o seu na aba Criar."}));
+}
+
+// Postar agora (pedido do dono em 2026-12-26): os horários seguem normais e o vídeo da vez sai já. O celular não tem
+// a chave do YouTube: grava `postar_agora` no perfil e o push acorda a nuvem (celular.acordar), que posta com as travas
+// de sempre (agenda.pedido_agora vira um horário extra, uma vez só)
+const PEDIDO_RECENTE_MIN = 15;
+function postarAgoraOuPedido(item) {
+  const pedido = Date.parse(estado.perfil.postar_agora || "");
+  if (pedido && Date.now() - pedido < PEDIDO_RECENTE_MIN * 60e3) {
+    const hora = new Date(pedido).toLocaleTimeString("pt-BR", {hour: "2-digit", minute: "2-digit"});
+    return el("div", {classe: "hero-pedido", texto: `Pedido enviado às ${hora}: a nuvem posta em alguns minutos.`});
+  }
+  return el("button", {type: "button", classe: "hero-postar", onclick: () => postarAgora(item)}, icone("cima"), "Postar agora");
+}
+async function postarAgora(item) {
+  const pergunta = `Postar agora no YouTube o vídeo “${tituloDe(item.dados)}”?\n\nOs horários continuam normais: ` +
+    "o próximo sai no horário dele, com o vídeo seguinte da fila.";
+  if (!confirm(pergunta)) return;
+  const p = {...estado.perfil, postar_agora: new Date().toISOString().slice(0, 19) + "Z"};
+  aviso("Pedindo para a nuvem…");
+  try {
+    await gravar([{caminho: `${base()}/perfil.json`, conteudo: json(p) + "\n"}], "celular: postar agora");
+    estado.perfil = p; desenharFila();
+    aviso("Pedido enviado: a nuvem posta em alguns minutos.");
+  } catch (e) { aviso("Não deu para pedir: " + e.message, true); }
 }
 
 // capa pequena do vídeo (perfis/<canal>/capas/<slug>.jpg, feita pelo PC ou pela nuvem): entra como data: (CSP)
