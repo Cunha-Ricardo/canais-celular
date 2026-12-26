@@ -115,6 +115,12 @@ code { font-family: var(--mono); font-size: .88em; padding: 1px 4px; border-radi
 .hero-vazio { font-size: 22px; line-height: 28px; font-weight: 600; }
 .hero-conta { margin-top: 2px; font-size: 14px; line-height: 20px; font-weight: 500; color: var(--amarelo); }
 .hero-titulo { margin-top: 12px; font-size: 15px; line-height: 20px; overflow-wrap: anywhere; }
+.hero-postar { display: inline-flex; align-items: center; gap: 8px; margin-top: 12px; min-height: 40px; padding: 0 14px;
+  border: 1px solid var(--monitor-linha); border-radius: 10px; background: var(--monitor-elevado); color: var(--sobre-monitor);
+  font: inherit; font-weight: 500; cursor: pointer; }
+.hero-postar:active { background: var(--monitor-linha); }
+.hero-postar svg { width: 18px; height: 18px; flex: none; }
+.hero-pedido { margin-top: 12px; font-size: 14px; line-height: 20px; color: var(--sobre-monitor-2); }
 .capa-hero { flex: none; width: 72px; height: 128px; object-fit: cover; border-radius: 10px; background: var(--monitor-elevado);
   box-shadow: 0 0 0 1px var(--monitor-linha); }
 .hero-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 16px; padding-top: 12px;
