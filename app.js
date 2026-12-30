@@ -48,6 +48,7 @@ const ICONES = {
   balao: ["M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"], relogio: ["M12 7v5l3 2", "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z"],
   relatorio: ["M9 3h6a1 1 0 0 1 1 1v1H8V4a1 1 0 0 1 1-1z", "M8 5H6a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1h-2", "M9 11h6", "M9 15h4"],
   filme: ["M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z", "M10 9.5v5l4-2.5z"],
+  maleta: ["M4 7h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1z", "M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2", "M3 13h18"],
 };
 function icone(nome) {
   const ns = "http://www.w3.org/2000/svg", svg = document.createElementNS(ns, "svg");
@@ -1055,7 +1056,7 @@ function saudeDoMonitor() {
 }
 // ---------- equipe de IA (cada especialista com o que faz, o sinal, o que fez e quando roda de novo) ----------
 const ICONE_AGENTE = {pc: "pc", olheiro: "tendencia", roteirista: "lapis", revisor: "olho", analista: "grafico",
-  aprendizado: "alvo", comentarios: "balao", publicador: "nuvem", episodios: "filme", gerente: "relatorio"};
+  aprendizado: "alvo", comentarios: "balao", publicador: "nuvem", episodios: "filme", gerente: "relatorio", diretor: "maleta"};
 function equipeDoMonitor() {
   const m = estado.monitor, saude = saudeDoMonitor();
   const naNuvem = !!(m && (m.pc || {}).nuvem);
@@ -1103,7 +1104,8 @@ function cartaoAgente(a, aberto = false) {
       a.ia ? el("span", {classe: "etiqueta agente-ia", texto: a.ia}) : null),
     el("div", {classe: "agente-situacao"}, el("span", {classe: "ponto " + sinal, "aria-hidden": "true"}),
       el("span", {texto: semPonto(a.s.frase || "")})),
-    ...meta.map((t) => el("div", {classe: "agente-meta", texto: t}))];
+    ...meta.map((t) => el("div", {classe: "agente-meta", texto: t})),
+    a.ordem ? el("div", {classe: "agente-meta"}, el("b", {texto: "Ordem do Diretor: "}), a.ordem) : null];
   if (aberto)  // no topo da página do agente: tudo à mostra
     return el("div", {classe: "cartao agente saude-" + sinal}, ...corpo,
       a.detalhe ? el("p", {classe: "agente-detalhe", texto: a.detalhe}) : null);
@@ -1116,7 +1118,7 @@ function cartaoAgente(a, aberto = false) {
 // ---------- página de cada agente (dentro da aba Agentes) ----------
 const PAGINA_AGENTE = {revisor: "pagina-revisor", roteirista: "pagina-roteirista", analista: "pagina-analista",
   olheiro: "pagina-olheiro", comentarios: "pagina-comentarios", publicador: "pagina-publicador",
-  episodios: "pagina-episodios", gerente: "pagina-gerente"};
+  episodios: "pagina-episodios", gerente: "pagina-gerente", diretor: "pagina-diretor"};
 function abrirAgente(id) {
   estado.agente = id; estado.aba = "monitor";
   mostrar("tela-agente");
@@ -1140,9 +1142,51 @@ function desenharAgente() {
   if (a.id === "publicador") { desenharLinks(); desenharDespertador(); }
   if (a.id === "episodios") desenharEpisodios();
   if (a.id === "gerente") desenharGerente();
+  if (a.id === "diretor") desenharDiretor();
+}
+// Diretor Carlos (diretor.py): a nota, as cobranças (com quantas vezes já cobrou), as ordens e as anteriores
+const NOME_AGENTE = {empresa: "A empresa", roteirista: "Roteirista e animador", olheiro: "Olheiro de tendências",
+  revisor: "Revisor visual", analista: "Analista de números", comentarios: "Atendente de comentários",
+  publicador: "Publicador", episodios: "Episódios na nuvem", gerente: "Gerente do canal", dono: "Você (dono)"};
+const NIVEL_COBRANCA = {grave: ["GRAVE", "erro"], media: ["MÉDIA", "espera"], leve: ["LEVE", "espera"]};
+const vezesCobranca = (v) => v >= 5 ? `${v}ª cobrança. Isso já virou hábito, e hábito ruim.` :
+  v >= 3 ? `${v}ª cobrança. Já falei ${v - 1} vezes.` : v === 2 ? "2ª cobrança." : "";
+async function desenharDiretor() {
+  if (estado.diretorDe !== estado.canal) {
+    estado.diretor = await lerJson(`${base()}/controle/diretor.json`).catch(() => null);
+    estado.diretorDe = estado.canal;
+  }
+  const d = estado.diretor || {}, ed = d.ultima || {};
+  const cobrancas = ed.cobrancas || [];
+  $("diretor-nota").replaceChildren(
+    el("div", {classe: "hero-stat"}, el("b", {texto: ed.chave ? `${ed.nota}/10` : "—"}),
+      el("span", {texto: ed.chave ? `nota de ${ed.quando_legivel}` : "nota"})),
+    el("div", {classe: "hero-stat"}, el("b", {texto: ed.chave ? String(cobrancas.length) : "—"}), el("span", {texto: "cobranças"})),
+    el("div", {classe: "hero-stat"}, el("b", {texto: ed.chave ? String(cobrancas.filter((c) => c.vezes > 1).length) : "—"}),
+      el("span", {texto: "repetidas"})));
+  $("diretor-abertura").textContent = ed.chave ? ed.abertura || "" : "A primeira cobrança sai às 10h ou às 22h.";
+  const email = ed.email || null, caixa = $("diretor-email");
+  caixa.hidden = !email;
+  if (email) caixa.replaceChildren(el("span", {classe: "ponto " + (SINAL_EMAIL[email.situacao] || "espera"), "aria-hidden": "true"}),
+    el("div", {classe: "item"}, el("div", {classe: "titulo-item", texto: "E-mail"}), el("div", {classe: "suave", texto: semPonto(email.texto || "")})));
+  const lista = $("diretor-cobrancas"); lista.replaceChildren();
+  for (const c of cobrancas) {
+    const [nivel, ponto] = NIVEL_COBRANCA[c.nivel] || NIVEL_COBRANCA.leve;
+    lista.append(linhaRel(`${nivel} · ${NOME_AGENTE[c.agente] || c.agente}`, [c.texto, vezesCobranca(c.vezes || 1)].filter(Boolean).join(" "), ponto));
+  }
+  for (const r of ed.resolvidas || []) lista.append(linhaRel("Resolvido", r.texto, "ok"));
+  if (ed.chave && !lista.childElementCount) lista.append(linhaRel("Nenhuma meta furada", "Não se acostume: a meta subiu.", "ok"));
+  const notas = $("diretor-notas"); notas.replaceChildren();
+  for (const [a, n] of Object.entries(ed.notas || {})) notas.append(linhaRel(`${NOME_AGENTE[a] || a}: ${n}/10`, ((ed.ordens || {})[a] || []).join(" ")));
+  const anteriores = $("diretor-edicoes"); anteriores.replaceChildren();
+  for (const e of (d.edicoes || []).slice(-10).reverse())
+    anteriores.append(linhaRel(`${e.chave.slice(8, 10)}/${e.chave.slice(5, 7)} às ${e.chave.slice(11, 13)}h · nota ${e.nota}/10`,
+      `${e.cobrancas} cobranças${e.repetidas ? `, ${e.repetidas} repetidas` : ""}${e.email === "ok" ? " · e-mail mandado" : ""}`));
+  if (!anteriores.childElementCount) anteriores.append(el("p", {classe: "suave", texto: "Ainda sem cobranças anteriores."}));
+  $("diretor-proxima").textContent = ed.proxima_legivel ? `Próxima cobrança: ${ed.proxima_legivel}.` : "";
 }
 // relatório do Gerente (relatorio.py): o do dia, a semana e os dias anteriores, lidos da nuvem
-const SINAL_EMAIL = {ok: "ok", erro: "erro", desligado: "espera", nao_mandado: "espera"};
+const SINAL_EMAIL = {ok: "ok", erro: "erro", desligado: "espera", nao_mandado: "espera", diretor: "ok"};
 function linhaRel(titulo, sub, ponto) {
   return el("div", {classe: "cartao rodada"}, ponto ? el("span", {classe: "ponto " + ponto, "aria-hidden": "true"}) : null,
     el("div", {classe: "item"}, el("div", {classe: "titulo-item", texto: titulo}), sub ? el("div", {classe: "suave", texto: sub}) : null));
