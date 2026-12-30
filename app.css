@@ -75,6 +75,7 @@ b { font-weight: 600; }
 .suave { color: var(--suave); font-size: 14px; line-height: 20px; font-weight: 400; }
 .suave.pequeno { font-size: 13px; line-height: 18px; }
 .ajuda { margin: -4px 0 12px; }
+.destaque-texto { font-weight: 600; margin: 4px 0 12px; }
 .rotulo { font-size: 13px; line-height: 18px; font-weight: 500; color: var(--suave); }
 .cabeca { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 12px; margin: 20px 0 16px; }
 .cabeca h1 { margin: 0; }
