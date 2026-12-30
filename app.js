@@ -46,6 +46,7 @@ const ICONES = {
   olho: ["M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z", "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"],
   coracao: ["M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .5-4.5 2-1.5-1.5-2.7-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4 3 5.5l7 7z"],
   balao: ["M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"], relogio: ["M12 7v5l3 2", "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z"],
+  relatorio: ["M9 3h6a1 1 0 0 1 1 1v1H8V4a1 1 0 0 1 1-1z", "M8 5H6a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1h-2", "M9 11h6", "M9 15h4"],
   filme: ["M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z", "M10 9.5v5l4-2.5z"],
 };
 function icone(nome) {
@@ -1054,7 +1055,7 @@ function saudeDoMonitor() {
 }
 // ---------- equipe de IA (cada especialista com o que faz, o sinal, o que fez e quando roda de novo) ----------
 const ICONE_AGENTE = {pc: "pc", olheiro: "tendencia", roteirista: "lapis", revisor: "olho", analista: "grafico",
-  aprendizado: "alvo", comentarios: "balao", publicador: "nuvem", episodios: "filme"};
+  aprendizado: "alvo", comentarios: "balao", publicador: "nuvem", episodios: "filme", gerente: "relatorio"};
 function equipeDoMonitor() {
   const m = estado.monitor, saude = saudeDoMonitor();
   const naNuvem = !!(m && (m.pc || {}).nuvem);
@@ -1115,7 +1116,7 @@ function cartaoAgente(a, aberto = false) {
 // ---------- página de cada agente (dentro da aba Agentes) ----------
 const PAGINA_AGENTE = {revisor: "pagina-revisor", roteirista: "pagina-roteirista", analista: "pagina-analista",
   olheiro: "pagina-olheiro", comentarios: "pagina-comentarios", publicador: "pagina-publicador",
-  episodios: "pagina-episodios"};
+  episodios: "pagina-episodios", gerente: "pagina-gerente"};
 function abrirAgente(id) {
   estado.agente = id; estado.aba = "monitor";
   mostrar("tela-agente");
@@ -1138,6 +1139,69 @@ function desenharAgente() {
   if (a.id === "analista") desenharAnalista();
   if (a.id === "publicador") { desenharLinks(); desenharDespertador(); }
   if (a.id === "episodios") desenharEpisodios();
+  if (a.id === "gerente") desenharGerente();
+}
+// relatório do Gerente (relatorio.py): o do dia, a semana e os dias anteriores, lidos da nuvem
+const SINAL_EMAIL = {ok: "ok", erro: "erro", desligado: "espera", nao_mandado: "espera"};
+function linhaRel(titulo, sub, ponto) {
+  return el("div", {classe: "cartao rodada"}, ponto ? el("span", {classe: "ponto " + ponto, "aria-hidden": "true"}) : null,
+    el("div", {classe: "item"}, el("div", {classe: "titulo-item", texto: titulo}), sub ? el("div", {classe: "suave", texto: sub}) : null));
+}
+const milhar = (n) => Number(n || 0).toLocaleString("pt-BR");
+function linhaPost(p) {
+  const extra = [p.views != null ? `${milhar(p.views)} visualizações` : "", p.duracao ? `${p.duracao} s` : "", p.quem || ""].filter(Boolean);
+  return linhaRel(`${p.hora} · ${p.titulo}`, extra.join(" · "));
+}
+async function desenharGerente() {
+  if (estado.relatorioDe !== estado.canal) {
+    const [r, s] = await Promise.all([lerJson(`${base()}/controle/relatorio.json`).catch(() => null),
+      lerJson(`${base()}/controle/relatorio-semana.json`).catch(() => null)]);
+    estado.relatorio = r; estado.semanas = (s && s.semanas) || []; estado.relatorioDe = estado.canal;
+  }
+  estado.semanaVista = 0;
+  const r = estado.relatorio || {};
+  const email = r.email || null, caixa = $("gerente-email");
+  caixa.hidden = !email;
+  if (email) caixa.replaceChildren(el("span", {classe: "ponto " + (SINAL_EMAIL[email.situacao] || "espera"), "aria-hidden": "true"}),
+    el("div", {classe: "item"}, el("div", {classe: "titulo-item", texto: "E-mail"}), el("div", {classe: "suave", texto: semPonto(email.texto || "")})));
+  $("gerente-dia").textContent = r.dia_legivel || "";
+  const n = r.numeros || {}, f = r.fila || {};
+  const mais = (v) => v == null ? "" : (v > 0 ? "+" : "") + milhar(v);
+  $("gerente-numeros").replaceChildren(
+    el("div", {classe: "hero-stat"}, el("b", {texto: n.visualizacoes ? milhar(n.visualizacoes) : "—"}),
+      el("span", {texto: n.visualizacoes_mais != null ? `visualizações (${mais(n.visualizacoes_mais)})` : "visualizações"})),
+    el("div", {classe: "hero-stat"}, el("b", {texto: n.inscritos != null ? milhar(n.inscritos) : "—"}),
+      el("span", {texto: n.inscritos_mais != null ? `inscritos (${mais(n.inscritos_mais)})` : "inscritos"})),
+    el("div", {classe: "hero-stat"}, el("b", {texto: f.aprovados != null ? String(f.aprovados) : "—"}),
+      el("span", {texto: f.dias != null ? `na fila, ${String(f.dias).replace(".", ",")} dias` : "na fila"})));
+  const afazeres = $("gerente-afazeres"); afazeres.replaceChildren();
+  for (const a of r.afazeres || []) afazeres.append(linhaRel(a.texto, (a.itens || []).slice(0, 3).join(" · "), "espera"));
+  if (r.dia && !(r.afazeres || []).length) afazeres.append(linhaRel("Nada esperando por você", "", "ok"));
+  const postados = $("gerente-postados"); postados.replaceChildren();
+  for (const p of r.postados || []) postados.append(linhaPost(p));
+  if (!postados.childElementCount) postados.append(el("p", {classe: "suave", texto: r.dia ? "Nada postado neste dia." : "O primeiro relatório sai às 9h."}));
+  desenharSemana();
+  const dias = $("gerente-dias"); dias.replaceChildren();
+  for (const h of r.historico || []) {
+    const canal = h.views != null ? `${milhar(h.views)} visualizações no canal` : "o YouTube ainda não deu o número do dia";
+    const posts = (h.postados || []).map((p) => `${p.hora} ${p.titulo}${p.views != null ? ` (${milhar(p.views)})` : ""}`).join(" · ");
+    dias.append(linhaRel(h.dia_legivel, [canal, posts].filter(Boolean).join(" · ")));
+  }
+  if (!dias.childElementCount) dias.append(el("p", {classe: "suave", texto: "Ainda sem dias anteriores."}));
+}
+function desenharSemana() {
+  const s = (estado.semanas || [])[estado.semanaVista || 0];
+  const caixa = $("gerente-semana"); caixa.replaceChildren();
+  $("gerente-semana-periodo").textContent = s ? s.periodo + (s.parcial ? " (parcial)" : "") : "";
+  $("botao-semana-anterior").hidden = (estado.semanaVista || 0) + 1 >= (estado.semanas || []).length;
+  if (!s) { caixa.append(el("p", {classe: "suave", texto: "O relatório da semana sai na segunda."})); return; }
+  if (s.dias_com_numero) caixa.append(linhaRel(`${milhar(s.views)} visualizações no canal`,
+    [s.views_antes != null ? `semana anterior: ${milhar(s.views_antes)}` : "", `${s.inscritos > 0 ? "+" : ""}${s.inscritos || 0} inscritos`,
+      s.dias_com_numero < s.dias_total ? `o YouTube ainda não deu ${s.dias_total - s.dias_com_numero} dos ${s.dias_total} dias` : ""].filter(Boolean).join(" · ")));
+  for (const x of s.faixas || []) caixa.append(linhaRel(`Vídeos ${x.faixa}: ${x.n}`, `${milhar(x.mediana)} visualizações cada (mediana)`));
+  for (const l of s.licoes || []) caixa.append(linhaRel(l, ""));
+  if ((s.melhores || []).length) caixa.append(linhaRel("Melhores", s.melhores.map((p) => `${p.titulo} (${milhar(p.views)})`).join(" · ")));
+  if ((s.piores || []).length) caixa.append(linhaRel("Mais fracos", s.piores.map((p) => `${p.titulo} (${milhar(p.views)})`).join(" · ")));
 }
 // episódios longos feitos na nuvem (episodio_nuvem.py): o que saiu e as rodadas do workflow
 async function desenharEpisodios() {
@@ -1585,6 +1649,7 @@ document.addEventListener("DOMContentLoaded", () => {
   $("criar-sistema").addEventListener("click", () => abrirAba("monitor"));
   $("botao-voltar-agentes").addEventListener("click", voltarAgentes);
   $("botao-revisar-faltam").addEventListener("click", pedirRevisao);
+  $("botao-semana-anterior").addEventListener("click", () => { estado.semanaVista = (estado.semanaVista || 0) + 1; desenharSemana(); });
   $("agente-abrir-pauta").addEventListener("click", () => abrirAba("criar"));
   $("agente-abrir-comentarios").addEventListener("click", () => abrirAba("comentarios"));
   $("atalho-revisor").addEventListener("click", () => abrirAgente("revisor"));
