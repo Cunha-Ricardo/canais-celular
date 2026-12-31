@@ -1105,7 +1105,8 @@ function cartaoAgente(a, aberto = false) {
     el("div", {classe: "agente-situacao"}, el("span", {classe: "ponto " + sinal, "aria-hidden": "true"}),
       el("span", {texto: semPonto(a.s.frase || "")})),
     ...meta.map((t) => el("div", {classe: "agente-meta", texto: t})),
-    a.ordem ? el("div", {classe: "agente-meta"}, el("b", {texto: "Ordem do Diretor: "}), a.ordem) : null];
+    a.ordem ? el("div", {classe: "agente-meta"}, el("b", {texto: "Ordem do Diretor: "}), a.ordem) : null,
+    a.relatorio ? el("div", {classe: "agente-meta", texto: a.relatorio}) : null];
   if (aberto)  // no topo da página do agente: tudo à mostra
     return el("div", {classe: "cartao agente saude-" + sinal}, ...corpo,
       a.detalhe ? el("p", {classe: "agente-detalhe", texto: a.detalhe}) : null);
@@ -1221,6 +1222,9 @@ async function desenharGerente() {
   const afazeres = $("gerente-afazeres"); afazeres.replaceChildren();
   for (const a of r.afazeres || []) afazeres.append(linhaRel(a.texto, (a.itens || []).slice(0, 3).join(" · "), "espera"));
   if (r.dia && !(r.afazeres || []).length) afazeres.append(linhaRel("Nada esperando por você", "", "ok"));
+  const licoes = $("gerente-licoes"); licoes.replaceChildren();  // o que o relatório mandou para os agentes
+  for (const l of r.licoes || []) licoes.append(linhaRel(l, ""));
+  $("gerente-licoes-bloco").hidden = !licoes.childElementCount;
   const postados = $("gerente-postados"); postados.replaceChildren();
   for (const p of r.postados || []) postados.append(linhaPost(p));
   if (!postados.childElementCount) postados.append(el("p", {classe: "suave", texto: r.dia ? "Nada postado neste dia." : "O primeiro relatório sai às 9h."}));
