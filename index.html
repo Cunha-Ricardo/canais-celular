@@ -17,6 +17,7 @@
   <link rel="apple-touch-icon" href="icone-192.png">
   <link rel="stylesheet" href="app.css">
   <script src="app.js" defer></script>
+  <script src="conversa.js" defer></script>
 </head>
 <body>
   <header class="topo">
@@ -161,12 +162,9 @@
     <section id="tela-monitor" class="aba" hidden>
       <div class="cabeca"><h1>Agentes</h1><span id="monitor-quando" class="suave"></span></div>
       <div id="monitor-resumo" class="hero hero-monitor"></div>
+      <div class="titulo-aba"><h2>Equipe</h2><span id="equipe-contagem" class="suave"></span></div>
+      <div id="monitor-saude" class="lista agrupada"></div>
       <div id="limite-claude" class="cartao limite" hidden></div>
-      <div id="atalho-revisor" class="cartao atalho" role="button" tabindex="0" hidden></div>
-      <div class="titulo-aba"><h2>Sua equipe de IA</h2><span id="equipe-contagem" class="suave"></span></div>
-      <p class="suave ajuda">Cada especialista trabalha sozinho, no PC ou na nuvem. Toque num deles para abrir a página dele.</p>
-      <div class="legenda"><span><span class="ponto ok"></span>tudo certo</span><span><span class="ponto espera"></span>esperando algo</span><span><span class="ponto erro"></span>precisa de você</span></div>
-      <div id="monitor-saude" class="lista equipe"></div>
       <button type="button" id="botao-sair" class="perigo">Sair e apagar a chave deste celular</button>
     </section>
 
@@ -180,7 +178,7 @@
           <div class="titulo-aba"><h2>Sem revisão</h2><span id="revisor-faltam-contagem" class="suave"></span></div>
           <p id="revisor-faltam-situacao" class="suave ajuda"></p>
           <div id="revisor-faltam-lista" class="lista agrupada"></div>
-          <button type="button" id="botao-revisar-faltam" class="primario">Revisar os que faltam</button>
+          <button type="button" id="botao-revisar-faltam" class="principal">Revisar os que faltam</button>
         </div>
         <div class="titulo-aba"><h2>Vídeos revisados</h2><span id="revisor-contagem" class="suave"></span></div>
         <p class="suave ajuda">Nota de 0 a 10 de cada vídeo, pelos 12 quadros que o revisor assistiu. Abaixo de 7, vale olhar antes de aprovar.</p>
@@ -218,6 +216,13 @@
         <div id="episodios-rodadas" class="lista agrupada"></div>
       </div>
       <div id="pagina-diretor" class="pagina-agente" hidden>
+        <button type="button" id="diretor-conversar" class="principal">Falar com o Carlos</button>
+        <div id="diretor-ordens-bloco" hidden>
+          <h2>Suas ordens para a equipe</h2>
+          <p class="suave ajuda">Dadas na conversa. Cada agente recebe a dele no pedido da IA até você cancelar.</p>
+          <div id="diretor-ordens" class="lista agrupada"></div>
+        </div>
+        <h2>Última cobrança</h2>
         <div id="diretor-nota" class="hero-stats revisor-numeros"></div>
         <p id="diretor-abertura" class="destaque-texto"></p>
         <div id="diretor-email" class="cartao rodada" hidden></div>
@@ -262,13 +267,28 @@
     <p id="aviso" class="aviso" hidden></p>
   </main>
 
+  <section id="tela-conversa" class="conversa" role="dialog" aria-modal="true" aria-label="Conversa com o Diretor Carlos" hidden>
+    <header class="conversa-topo">
+      <button type="button" id="conversa-voltar" class="icone-botao" aria-label="Voltar"></button>
+      <span id="conversa-rosto" class="carlos-rosto"></span>
+      <div class="conversa-quem"><b>Carlos</b><span id="conversa-situacao" class="suave pequeno" aria-live="polite"></span></div>
+      <button type="button" id="conversa-chamar" class="discreto" hidden>Chamar de novo</button>
+    </header>
+    <div id="conversa-corpo" class="conversa-corpo" role="log" aria-live="polite" tabindex="0"></div>
+    <div id="conversa-sugestoes" class="conversa-sugestoes"></div>
+    <form id="conversa-form" class="conversa-form">
+      <textarea id="conversa-texto" rows="1" maxlength="600" placeholder="Pergunte ou cobre" aria-label="Mensagem para o Carlos"></textarea>
+      <button type="submit" id="conversa-enviar" class="enviar" aria-label="Enviar"></button>
+    </form>
+  </section>
+
   <nav class="abas" id="abas" hidden>
     <button type="button" data-aba="fila" class="ativa"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>Fila</button>
     <button type="button" data-aba="criar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 5.6L19.5 10.5l-5.6 1.9L12 18l-1.9-5.6L4.5 10.5l5.6-1.9z"/><path d="M19 17v4M17 19h4"/></svg>Criar</button>
     <button type="button" data-aba="numeros"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18h18"/><path d="M8 17v-5M13 17V8M18 17v-8"/></svg>Números</button>
     <button type="button" data-aba="comentarios" aria-label="Comentários"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span class="nome-longo">Comentários</span><span class="nome-curto" aria-hidden="true">Coment.</span><span id="contador-comentarios" class="contador" hidden></span></button>
     <button type="button" data-aba="horarios"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>Horários</button>
-    <button type="button" data-aba="monitor" aria-label="Monitor"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>Agentes<span id="alerta-monitor" class="contador so-ponto" hidden></span></button>
+    <button type="button" data-aba="monitor" aria-label="Agentes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>Agentes<span id="alerta-monitor" class="contador so-ponto" hidden></span></button>
   </nav>
 </body>
 </html>
