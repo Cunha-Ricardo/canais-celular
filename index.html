@@ -85,7 +85,7 @@
           <button type="button" data-q="4">4</button>
         </div>
         <button type="button" id="botao-pedir" class="principal">Pedir à IA</button>
-        <p class="suave pequeno">Quem cria é o PC: ele precisa estar ligado. Ele olha os pedidos a cada 15 minutos e cada vídeo leva uns 15 a 25 minutos.</p>
+        <p class="suave pequeno">Quem cria é a nuvem: o PC pode ficar desligado. Começa em poucos minutos, e cada vídeo leva uns 10.</p>
       </div>
       <h2>Seus pedidos</h2>
       <div id="criar-pedidos" class="lista"></div>
@@ -186,11 +186,16 @@
         <p class="suave ajuda">Nota de 0 a 10 de cada vídeo, pelos 12 quadros que o revisor assistiu. Abaixo de 7, vale olhar antes de aprovar.</p>
         <div id="revisor-lista" class="lista"></div>
       </div>
+      <div id="pagina-editor" class="pagina-agente" hidden>
+        <div class="titulo-aba"><h2>Roteiros lidos</h2><span id="editor-contagem" class="suave"></span></div>
+        <p class="suave ajuda">Nota de quem leu só a capa e as falas, uma vez, sem conhecer o canal. Abaixo de 7 a IA reescreve e lê de novo.</p>
+        <div id="editor-lista" class="lista"></div>
+      </div>
       <div id="pagina-roteirista" class="pagina-agente" hidden>
         <div class="titulo-aba"><h2>Criados pela IA</h2><span id="monitor-contagem" class="suave"></span></div>
         <div id="monitor-videos" class="lista"></div>
         <h2>Levas</h2>
-        <p class="suave ajuda">Cada leva é a IA escrevendo e produzindo os vídeos do dia no PC.</p>
+        <p class="suave ajuda">Cada leva é a IA escrevendo e produzindo os vídeos do dia.</p>
         <div id="monitor-levas" class="lista agrupada"></div>
       </div>
       <div id="pagina-analista" class="pagina-agente" hidden>
@@ -232,7 +237,7 @@
         <div id="gerente-afazeres" class="lista agrupada"></div>
         <div id="gerente-licoes-bloco" hidden>
           <h2>Lições para a equipe</h2>
-          <p class="suave ajuda">Vão sozinhas para o roteirista, o olheiro, o analista, o treinador e o atendente: cada relatório ensina a equipe.</p>
+          <p class="suave ajuda">Vão sozinhas para o roteirista, o olheiro, o editor, o analista, o treinador e o atendente: cada relatório ensina a equipe.</p>
           <div id="gerente-licoes" class="lista agrupada"></div>
         </div>
         <h2>Postados</h2>
