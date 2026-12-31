@@ -38,10 +38,13 @@ function el(tag, props = {}, ...filhos) {
 const ICONES = {
   cima: ["M12 19V5", "M5 12l7-7 7 7"], baixo: ["M12 5v14", "M19 12l-7 7-7-7"], primeiro: ["M5 4h14", "M18 14l-6-6-6 6", "M12 8v12"],
   lapis: ["M21.2 6.8a2.8 2.8 0 0 0-4-4L3.8 16.2a2 2 0 0 0-.5.8l-1.3 4.4a.5.5 0 0 0 .6.6l4.4-1.3a2 2 0 0 0 .8-.5z", "M15 5l4 4"],
-  certo: ["M20 6 9 17l-5-5"], x: ["M18 6 6 18", "M6 6l12 12"], direita: ["m9 18 6-6-6-6"], fora: ["M7 7h10v10", "M7 17 17 7"],
+  certo: ["M20 6 9 17l-5-5"], x: ["M18 6 6 18", "M6 6l12 12"], direita: ["m9 18 6-6-6-6"], esquerda: ["m15 18-6-6 6-6"],
+  carlos: ["M7 8.6v2.2a5 5 0 0 0 10 0V8.6", "M7 8.6C7 5.4 9 3.4 12 3.4s5 2 5 5.2c-2.6 0-4.6-.7-6-2.2C10.2 7.7 8.8 8.5 7 8.6z",
+    "M9.3 13.2c.9-1 1.8-1 2.7-.2.9-.8 1.8-.8 2.7.2", "M3.5 21c.3-2.7 1.9-4.2 4.7-4.8L12 20l3.8-3.8c2.8.6 4.4 2.1 4.7 4.8", "M12 20v1"], fora: ["M7 7h10v10", "M7 17 17 7"],
   tendencia: ["M3 17l6-6 4 4 8-8", "M14 7h7v7"], queda: ["M3 7l6 6 4-4 8 8", "M14 17h7v-7"], grafico:["M3 3v18h18", "M18 17V9", "M13 17V5", "M8 17v-3"],
   texto: ["M4 6h12", "M4 11h12", "M4 16h6", "m13.5 17 2.5 2.5 5-5"],
   alvo: ["M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18", "M12 8a4 4 0 1 0 0 8 4 4 0 1 0 0-8", "M12 12h.01"],
+  enviar: ["M22 2 11 13", "m22 2-7 20-4-9-9-4z"],
   nuvem: ["M17.5 19H9a7 7 0 1 1 6.7-9h1.8a4.5 4.5 0 1 1 0 9z"],
   pc: ["M4 4h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z", "M8 21h8", "M12 17v4"],
   olho: ["M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z", "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"],
@@ -220,12 +223,14 @@ async function carregar() {
   aviso("Carregando…");
   // tudo ao mesmo tempo (2026-12-23): um pedido depois do outro, a abertura esperava uns 15 pedidos ao GitHub em fila
   const ler = (caminho) => lerJson(`${base()}/${caminho}`);
-  const [perfil, lista, slots, publicados, celular, titulos, numeros, pedidos, respostas, monitor, revisar, episodios, criar, capas] =
+  const [perfil, lista, slots, publicados, celular, titulos, numeros, pedidos, respostas, monitor, revisar, episodios, criar, capas,
+    diretor, conversaLida, conversaDono] =
     await Promise.all([ler("perfil.json"), listar(`${base()}/fila`), ler("controle/slots.json"), ler("controle/estado.json"),
       ler("controle/celular.json"), ler("controle/postados.json"), ler("controle/numeros.json"), ler("controle/pedidos.json"),
       ler("controle/respostas.json"), ler("controle/monitor.json"), ler("controle/revisar.json"),
       ler("controle/episodios-nuvem.json"),  // gravado pelo episodio.yml
-      ler("controle/criar.json"), listar(`${base()}/capas`)]);
+      ler("controle/criar.json"), listar(`${base()}/capas`),
+      ler("controle/diretor.json"), ler("controle/conversa.json"), ler("controle/conversa-dono.json")]);  // o Carlos (conversa.js)
   estado.perfil = perfil || {};
   $("canal-nome").textContent = estado.perfil.nome || estado.canal;
   const arquivos = lista.filter((a) => a.name.endsWith(".json"));
@@ -243,6 +248,7 @@ async function carregar() {
   estado.episodios = episodios;
   estado.despertador = undefined;  // relido ao abrir a página do Publicador
   estado.criar = criar || {pedidos: []};
+  estado.diretor = diretor; estado.conversa = conversaLida || {}; estado.conversaDono = conversaDono || {};
   estado.listaCapas = Object.fromEntries(capas.map((a) => [a.name, a.sha]));
   aviso("");
   desenharTudo();
@@ -426,6 +432,9 @@ async function postarAgora(item) {
 }
 
 // capa pequena do vídeo (perfis/<canal>/capas/<slug>.jpg, feita pelo PC ou pela nuvem): entra como data: (CSP)
+// capa pelo YouTube: sem internet, fica o quadro vazio no lugar do ícone de imagem quebrada
+const capaDoYoutube = (id, classe = "capa-fila") => el("img", {classe, alt: "", loading: "lazy",
+  src: `https://i.ytimg.com/vi/${encodeURIComponent(id)}/mqdefault.jpg`, onerror: (ev) => ev.target.replaceWith(el("span", {classe}))});
 function capaDaFila(slug, classe = "capa-fila") {
   const nome = `${slug}.jpg`, sha = (estado.listaCapas || {})[nome];
   if (!sha) return null;
@@ -623,7 +632,7 @@ function escala(maximo) {
   const passo = Math.max(1, [1, 2, 5, 10].map((m) => m * potencia).find((p) => p >= bruto));
   return {passo, topo: Math.max(passo, Math.ceil(maximo / passo) * passo)};
 }
-// o eixo inteiro num estilo só: por extenso até 9.999 ("2.000"), depois "10 mil"
+// o eixo inteiro num estilo só: por extenso até 9.999 ("2.0"), depois "10 mil"
 const rotuloEscala = (v, topo) => !v ? "0" : topo >= 1e6 ? `${(v / 1e6).toLocaleString("pt-BR")} mi` :
   topo >= 1e4 ? `${(v / 1e3).toLocaleString("pt-BR")} mil` : fmt(v);
 const SEMANA = [["no", "domingo"], ["na", "segunda"], ["na", "terça"], ["na", "quarta"], ["na", "quinta"], ["na", "sexta"], ["no", "sábado"]];
@@ -789,7 +798,7 @@ function desenharNumeros() {
       v.retencao_pct !== undefined ? el("span", {classe: "etiqueta", texto: `retenção ${String(v.retencao_pct).replace(".", ",")}%`}) : null,
       v.inscritos ? el("span", {classe: "etiqueta ok", texto: `+${fmt(v.inscritos)} ${v.inscritos === 1 ? "inscrito" : "inscritos"}`}) : null,
       v.duracao_s > LONGO_S ? el("span", {classe: "etiqueta espera", texto: "longo"}) : null);
-    const capa = el("img", {classe: "capa", alt: "", loading: "lazy", src: `https://i.ytimg.com/vi/${encodeURIComponent(v.id)}/mqdefault.jpg`});
+    const capa = capaDoYoutube(v.id, "capa");
     lista.append(el("a", {classe: "cartao video link", href: `https://youtu.be/${encodeURIComponent(v.id)}`, target: "_blank", rel: "noopener noreferrer"},
       capa,
       el("div", {classe: "item"},
@@ -1069,7 +1078,7 @@ function saudeDoMonitor() {
 }
 // ---------- equipe de IA (cada especialista com o que faz, o sinal, o que fez e quando roda de novo) ----------
 const ICONE_AGENTE = {pc: "pc", olheiro: "tendencia", roteirista: "lapis", editor: "texto", revisor: "olho", analista: "grafico",
-  aprendizado: "alvo", comentarios: "balao", publicador: "nuvem", episodios: "filme", gerente: "relatorio", diretor: "maleta"};
+  aprendizado: "alvo", comentarios: "balao", publicador: "enviar", episodios: "filme", gerente: "relatorio", diretor: "maleta"};
 function equipeDoMonitor() {
   const m = estado.monitor, saude = saudeDoMonitor();
   const naNuvem = !!(m && (m.pc || {}).nuvem);
@@ -1104,30 +1113,42 @@ function equipeDoMonitor() {
   });
   return [pc, ...agentes];
 }
-function cartaoAgente(a, aberto = false) {
-  const sinal = SINAL[a.s.sinal] || "espera";
-  const meta = [a.feito && a.ultimo ? `${a.feito} · ${a.ultimo}` : a.feito || (a.ultimo ? "Último: " + a.ultimo : ""),
-    a.proximo ? "Próximo: " + a.proximo : ""].filter(Boolean);
-  const corpo = [
-    el("div", {classe: "agente-topo"},
-      el("span", {classe: "agente-icone"}, icone(a.curto === "Nuvem" ? "nuvem" : ICONE_AGENTE[a.id] || "certo")),
-      el("div", {classe: "item"},
-        el("div", {classe: "titulo-item", texto: a.nome}),
-        a.papel ? el("div", {classe: "agente-papel", texto: a.papel}) : null),
-      a.ia ? el("span", {classe: "etiqueta agente-ia", texto: a.ia}) : null),
-    el("div", {classe: "agente-situacao"}, el("span", {classe: "ponto " + sinal, "aria-hidden": "true"}),
-      el("span", {texto: semPonto(a.s.frase || "")})),
-    ...meta.map((t) => el("div", {classe: "agente-meta", texto: t})),
-    a.ordem ? el("div", {classe: "agente-meta"}, el("b", {texto: "Ordem do Diretor: "}), a.ordem) : null,
-    a.relatorio ? el("div", {classe: "agente-meta", texto: a.relatorio}) : null];
-  if (aberto)  // no topo da página do agente: tudo à mostra
-    return el("div", {classe: "cartao agente saude-" + sinal}, ...corpo,
-      a.detalhe ? el("p", {classe: "agente-detalhe", texto: a.detalhe}) : null);
-  const abrir = () => abrirAgente(a.id);
-  return el("div", {classe: "cartao agente agente-link saude-" + sinal, role: "button", tabindex: "0",
-    "aria-label": "Abrir a página de " + a.nome, onclick: abrir,
-    onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); abrir(); } }},
-    ...corpo, el("span", {classe: "agente-mais"}, "Abrir a página", icone("direita")));
+const NOME_SINAL = {ok: "tudo certo", espera: "esperando algo", erro: "precisa de você", rodando: "trabalhando agora", desligado: "desligado"};
+const notaDoCarlos = (id) => (((estado.diretor || {}).ultima || {}).notas || {})[id];
+const iconeDoAgente = (a) => icone(a.curto === "Nuvem" ? "nuvem" : ICONE_AGENTE[a.id] || "certo");
+function linhaAgente(a) {  // na lista: o que ele está fazendo e a nota; o resto fica na página dele
+  const sinal = SINAL[a.s.sinal] || "espera", nota = notaDoCarlos(a.id), ordens = ordensDoDono(a.id).length;
+  return el("button", {type: "button", classe: "cartao linha-agente saude-" + sinal, onclick: () => abrirAgente(a.id)},
+    el("span", {classe: "agente-icone"}, iconeDoAgente(a), el("span", {classe: "ponto " + sinal, role: "img", "aria-label": NOME_SINAL[sinal] || ""})),
+    el("span", {classe: "item"}, el("span", {classe: "titulo-item", texto: a.nome}),
+      el("span", {classe: "agente-frase", texto: semPonto(a.s.frase || "")}),
+      ordens ? el("span", {classe: "agente-ordens", texto: ordens === 1 ? "1 ordem sua valendo" : `${ordens} ordens suas valendo`}) : null),
+    nota != null ? el("span", {classe: "agente-nota" + (nota < 5 ? " baixa" : ""), "aria-label": `nota ${nota} de 10`, texto: String(nota)}) : null,
+    icone("direita"));
+}
+function fichaAgente(a) {  // no topo da página do agente
+  const sinal = SINAL[a.s.sinal] || "espera", nota = notaDoCarlos(a.id);
+  const linha = (rotulo, ...valor) => [el("dt", {texto: rotulo}), el("dd", {}, ...valor)];
+  const dia = (iso) => iso.slice(0, 10).split("-").reverse().slice(0, 2).join("/");
+  return el("div", {classe: "cartao ficha"},
+    a.papel ? el("p", {classe: "ficha-papel", texto: a.papel}) : null,
+    a.id === "diretor" ? null : el("dl", {},
+      ...linha("Agora", el("span", {classe: "ponto " + sinal, role: "img", "aria-label": NOME_SINAL[sinal] || ""}), el("b", {texto: semPonto(a.s.frase || "")})),
+      ...(a.feito || a.ultimo ? linha("Por último", [semPonto(a.feito || ""), a.ultimo].filter(Boolean).join(" · ")) : []),
+      ...(a.proximo ? linha("Próxima vez", a.proximo) : []),
+      ...(nota != null ? linha("Nota", `${nota}/10, do Carlos`) : []),
+      ...(a.ordem ? linha("Ordem do Carlos", a.ordem) : []),
+      ...ordensDoDono(a.id).flatMap((o) => linha("Sua ordem", o.texto + (o.ate ? ` (até ${dia(o.ate)})` : ""), botaoCancelarOrdem(o))),
+      ...(a.relatorio ? linha("Aprendeu com", a.relatorio.replace(/^Recebeu o /, "")) : [])),
+    a.id === "diretor" && a.proximo ? el("p", {classe: "agente-detalhe", texto: "Próxima cobrança: " + a.proximo}) : null,
+    a.detalhe && a.id !== "diretor" ? el("p", {classe: "agente-detalhe", texto: a.detalhe}) : null,
+    temCarlos() && !["diretor", "pc"].includes(a.id) ? el("button", {type: "button", classe: "discreto",
+      onclick: () => abrirConversa(`Sobre o ${a.curto || a.nome}: `)}, icone("balao"), "Cobrar pelo Carlos") : null);
+}
+function botaoCancelarOrdem(o) {
+  const indo = conversa.desfazendo.has(o.id);
+  return el("button", {type: "button", classe: "feito-volta", texto: indo ? "Cancelando…" : "Cancelar a ordem", ...(indo ? {disabled: ""} : {}),
+    onclick: () => { if (confirm("Cancelar esta ordem?")) desfazerNaConversa(o.id).then(() => desenharAgente()); desenharAgente(); }});
 }
 // ---------- página de cada agente (dentro da aba Agentes) ----------
 const PAGINA_AGENTE = {revisor: "pagina-revisor", editor: "pagina-editor", roteirista: "pagina-roteirista", analista: "pagina-analista",
@@ -1148,8 +1169,8 @@ function desenharAgente() {
   const a = equipeDoMonitor().find((i) => i.id === estado.agente);
   if (!a) return abrirAba("monitor");
   $("agente-nome").textContent = a.nome;
-  $("agente-ia").textContent = a.ia ? (a.ia === "sem IA" ? "Trabalha sem IA" : "Usa a IA " + a.ia) : "";
-  $("agente-cartao").replaceChildren(cartaoAgente(a, true));
+  $("agente-ia").textContent = !a.ia ? "" : a.ia === "sem IA" ? "Trabalha sem IA" : "Usa a " + (a.ia.startsWith("IA ") ? a.ia : "IA " + a.ia);
+  $("agente-cartao").replaceChildren(fichaAgente(a));
   for (const [id, pagina] of Object.entries(PAGINA_AGENTE)) $(pagina).hidden = id !== a.id;
   if (a.id === "revisor") desenharRevisor();
   if (a.id === "editor") desenharEditor();
@@ -1162,15 +1183,16 @@ function desenharAgente() {
 // Diretor Carlos (diretor.py): a nota, as cobranças (com quantas vezes já cobrou), as ordens e as anteriores
 const NOME_AGENTE = {empresa: "A empresa", roteirista: "Roteirista e animador", editor: "Editor de roteiro", olheiro: "Olheiro de tendências",
   revisor: "Revisor visual", analista: "Analista de números", comentarios: "Atendente de comentários",
-  publicador: "Publicador", episodios: "Episódios na nuvem", gerente: "Gerente do canal", dono: "Você (dono)"};
+  publicador: "Publicador", aprendizado: "Treinador do canal", episodios: "Episódios na nuvem", gerente: "Gerente do canal", dono: "Você (dono)"};
 const NIVEL_COBRANCA = {grave: ["GRAVE", "erro"], media: ["MÉDIA", "espera"], leve: ["LEVE", "espera"]};
 const vezesCobranca = (v) => v >= 5 ? `${v}ª cobrança. Isso já virou hábito, e hábito ruim.` :
   v >= 3 ? `${v}ª cobrança. Já falei ${v - 1} vezes.` : v === 2 ? "2ª cobrança." : "";
-async function desenharDiretor() {
-  if (estado.diretorDe !== estado.canal) {
-    estado.diretor = await lerJson(`${base()}/controle/diretor.json`).catch(() => null);
-    estado.diretorDe = estado.canal;
-  }
+function desenharDiretor() {
+  $("diretor-conversar").textContent = conversaNova() ? "Ver a resposta do Carlos" : "Falar com o Carlos";
+  const minhas = ordensDoDono();
+  $("diretor-ordens-bloco").hidden = !minhas.length;
+  $("diretor-ordens").replaceChildren(...minhas.map((o) => el("div", {classe: "cartao rodada"}, el("span", {classe: "agente-icone"}, icone(ICONE_AGENTE[o.agente] || "certo")),
+    el("div", {classe: "item"}, el("div", {classe: "titulo-item", texto: NOME_AGENTE[o.agente] || o.agente}), el("div", {classe: "suave", texto: o.texto}), botaoCancelarOrdem(o)))));
   const d = estado.diretor || {}, ed = d.ultima || {};
   const cobrancas = ed.cobrancas || [];
   $("diretor-nota").replaceChildren(
@@ -1365,8 +1387,7 @@ function desenharRevisor() {
   for (const r of revs) {
     const naFila = estado.fila.find((i) => (i.dados.slug || i.nome.replace(/^\d+-|\.json$/g, "")) === r.slug);
     const yt = (estado.publicados || {})[r.slug] && estado.publicados[r.slug].youtube;
-    const capa = yt ? el("img", {classe: "capa-fila", alt: "", loading: "lazy",
-      src: `https://i.ytimg.com/vi/${encodeURIComponent(yt)}/mqdefault.jpg`}) : capaDaFila(r.slug);
+    const capa = yt ? capaDoYoutube(yt) : capaDaFila(r.slug);
     const situacao = yt ? ["ok", "postado"] : naFila ? (naFila.dados.aprovado === true ? ["quando", "na fila"] :
       ["espera", "esperando aprovação"]) : null;
     lista.append(el("div", {classe: "cartao item revisao" + (r.nota < 6 ? " com-erro" : "")},
@@ -1465,25 +1486,33 @@ function textoSimples(caixa, texto) {
     caixa.append(el("p", {classe: /^\*\*.*\*\*$/.test(t) ? "destaque" : "", texto: limpo(t)}));
   }
 }
+function falaDoCarlos() {  // o chefe no topo da aba: a última coisa que ele disse e a conversa
+  const ed = (estado.diretor && estado.diretor.ultima) || {}, fala = ultimaDoCarlos(), nova = conversaNova();
+  return [el("div", {classe: "carlos-topo"}, el("span", {classe: "carlos-rosto"}, icone("carlos")),
+      el("div", {classe: "conversa-quem"}, el("b", {texto: "Carlos"}), el("span", {classe: "suave-escuro", texto: "diretor da equipe"})),
+      ed.chave ? el("div", {classe: "carlos-nota"}, el("b", {texto: `${ed.nota}/10`}), el("span", {classe: "suave-escuro", texto: "nota da equipe"})) : null),
+    el("p", {classe: "carlos-fala", texto: fala ? fala.texto : "A primeira cobrança sai às 10h ou às 22h."}),
+    el("div", {classe: "carlos-acoes"},
+      el("button", {type: "button", classe: "principal", onclick: () => abrirConversa()}, icone("balao"), nova ? "Ver a resposta" : "Falar com o Carlos"),
+      ed.chave ? el("button", {type: "button", classe: "carlos-cobranca", texto: "Ver a cobrança", onclick: () => abrirAgente("diretor")}) : null)];
+}
 function desenharMonitor() {
   const m = estado.monitor;
   $("monitor-quando").textContent = m ? "atualizado " + haQuanto(m.atualizado) : "";
-  const saude = equipeDoMonitor();
-  $("monitor-saude").replaceChildren(...saude.map((a) => cartaoAgente(a)));
-  const ativos = saude.filter((i) => i.s.sinal !== "desligada");
-  $("equipe-contagem").textContent = `${ativos.length} trabalhando · ${ativos.filter((i) => i.s.sinal === "ok" || i.s.sinal === "rodando").length} em dia`;
-  const problemas = saude.filter((i) => i.s.sinal === "erro"), esperas = saude.filter((i) => i.s.sinal === "espera");
-  $("alerta-monitor").hidden = !problemas.length;
+  const saude = equipeDoMonitor(), equipe = saude.filter((a) => a.id !== "diretor" || !temCarlos());
+  const peso = (a) => ({erro: 0, rodando: 1, espera: 2, ok: 3, desligada: 5}[a.s.sinal] ?? 3) + (a.id === "pc" && a.s.sinal !== "erro" ? 1.5 : 0);
+  $("monitor-saude").replaceChildren(...equipe.map((a, i) => [a, i]).sort((x, y) => peso(x[0]) - peso(y[0]) || x[1] - y[1]).map(([a]) => linhaAgente(a)));
+  const conta = (sinal) => equipe.filter((i) => i.s.sinal === sinal).length, erros = conta("erro"), esperas = conta("espera");
+  $("equipe-contagem").textContent = [`${conta("ok") + conta("rodando")} em dia`, esperas ? `${esperas} esperando` : "",
+    erros ? `${erros} ${erros === 1 ? "precisa" : "precisam"} de você` : ""].filter(Boolean).join(" · ");
+  $("alerta-monitor").hidden = !(saude.some((i) => i.s.sinal === "erro") || conversaNova());
   const hoje = agoraNoFuso(fuso(estado.perfil)).slice(0, 10);
   const criadosHoje = ((m && m.videos) || []).filter((v) => v.criado.slice(0, 10) === hoje).length;
   const postadosHoje = Object.keys(estado.slots || {}).filter((k) => k.slice(0, 10) === hoje && estado.slots[k].slug).length;
   $("monitor-resumo").replaceChildren(
-    el("div", {classe: "rotulo", texto: "Agora"}),
-    el("div", {classe: "monitor-frase", texto: problemas.length ?
-      `${problemas.length === 1 ? "1 parte precisa" : problemas.length + " partes precisam"} de você` :
-      esperas.length ? "Funcionando, com " + (esperas.length === 1 ? "1 espera" : esperas.length + " esperas") : "Tudo funcionando"}),
-    el("div", {classe: "luzes"}, ...saude.map((i) => el("span", {},
-      el("span", {classe: "ponto " + (SINAL[i.s.sinal] || "espera"), "aria-hidden": "true"}), i.curto))),
+    ...(temCarlos() ? falaDoCarlos() : [el("div", {classe: "rotulo", texto: "Agora"}), el("div", {classe: "monitor-frase", texto: erros ?
+      `${erros === 1 ? "1 parte precisa" : erros + " partes precisam"} de você` : esperas ? "Funcionando, com " + (esperas === 1 ? "1 espera" : esperas + " esperas") :
+        "Tudo funcionando"})]),
     el("div", {classe: "hero-stats"},
       el("div", {classe: "hero-stat"}, el("b", {texto: String(criadosHoje)}), el("span", {texto: "criados hoje"})),
       el("div", {classe: "hero-stat"}, el("b", {texto: String(postadosHoje)}), el("span", {texto: "postados hoje"})),
@@ -1498,8 +1527,7 @@ function desenharMonitor() {
     const naFila = estado.fila.find((i) => (i.dados.slug || i.nome.replace(/^\d+-|\.json$/g, "")) === v.slug);
     const aprovado = naFila ? naFila.dados.aprovado === true : v.aprovado;
     const situacao = v.youtube || v.situacao === "postado" ? "postado" : aprovado ? "na fila" : "esperando aprovação";
-    const capa = v.youtube ? el("img", {classe: "capa-fila", alt: "", loading: "lazy",
-      src: `https://i.ytimg.com/vi/${encodeURIComponent(v.youtube)}/mqdefault.jpg`}) : capaDaFila(v.slug);
+    const capa = v.youtube ? capaDoYoutube(v.youtube) : capaDaFila(v.slug);
     const nota = typeof v.nota === "number" ? el("span", {classe: "etiqueta " + (v.nota >= 7 ? "ok" : "alerta"),
       texto: `revisão ${v.nota}/10`}) : el("span", {classe: "etiqueta", texto: "sem revisão"});
     const acoes = situacao === "esperando aprovação" && naFila ? el("div", {classe: "acoes"},
@@ -1532,19 +1560,6 @@ function desenharMonitor() {
   }
   if (!levas.children.length) levas.append(el("p", {classe: "suave", texto: "Nenhuma leva ainda."}));
   desenharLimite();
-  // atalho para a página do revisor visual (a mais usada antes de aprovar)
-  const rev = saude.find((i) => i.id === "revisor"), revs = (m && m.revisoes) || [];
-  const atalho = $("atalho-revisor");
-  atalho.hidden = !rev;
-  if (rev) {
-    const ultima = revs[0];
-    atalho.replaceChildren(el("span", {classe: "agente-icone"}, icone("olho")),
-      el("div", {classe: "item"}, el("div", {classe: "rotulo", texto: "Revisor visual"}),
-        el("div", {classe: "titulo-item", texto: ultima ? `Último: nota ${String(ultima.nota).replace(".", ",")} em “${ultima.titulo}”` :
-          semPonto(rev.s.frase)}),
-        el("div", {classe: "suave", texto: semPonto(rev.s.frase)})),
-      icone("direita"));
-  }
   if (!$("tela-agente").hidden && estado.agente) desenharAgente();
 }
 
@@ -1702,7 +1717,7 @@ async function desenharLinks() {
     const v = doCanal[i.id];
     const nome = (v && v.titulo) || estado.titulos[i.slug] || i.slug.replace(/-/g, " ");
     lista.append(el("a", {classe: "cartao video link", href: `https://youtu.be/${encodeURIComponent(i.id)}`, target: "_blank", rel: "noopener noreferrer"},
-      el("img", {classe: "capa", alt: "", loading: "lazy", src: `https://i.ytimg.com/vi/${encodeURIComponent(i.id)}/mqdefault.jpg`}),
+      capaDoYoutube(i.id, "capa"),
       el("div", {classe: "item"},
         el("div", {classe: "titulo-item", texto: nome.charAt(0).toUpperCase() + nome.slice(1)}),
         el("div", {classe: "metricas"},
@@ -1746,9 +1761,9 @@ document.addEventListener("DOMContentLoaded", () => {
   $("botao-semana-anterior").addEventListener("click", () => { estado.semanaVista = (estado.semanaVista || 0) + 1; desenharSemana(); });
   $("agente-abrir-pauta").addEventListener("click", () => abrirAba("criar"));
   $("agente-abrir-comentarios").addEventListener("click", () => abrirAba("comentarios"));
-  $("atalho-revisor").addEventListener("click", () => abrirAgente("revisor"));
-  $("atalho-revisor").addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); abrirAgente("revisor"); } });
+  $("diretor-conversar").addEventListener("click", () => abrirConversa());
   window.addEventListener("popstate", () => {  // o voltar do celular sai da página do agente
+    if (location.hash === "#conversa") return;  // a conversa cuida dela (conversa.js)
     const id = location.hash.startsWith("#agente-") ? location.hash.slice(8) : "";
     if (id) { if (estado.agente !== id) abrirAgente(id); } else if (!$("tela-agente").hidden) abrirAba("monitor");
   });
