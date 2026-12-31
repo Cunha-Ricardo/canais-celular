@@ -139,8 +139,6 @@ code { font-family: var(--mono); font-size: .88em; padding: 1px 4px; border-radi
 .hero-hoje-dir .ic { color: var(--sobre-monitor-2); }
 .suave-escuro { font-size: 12px; line-height: 16px; color: var(--sobre-monitor-2); }
 .monitor-frase { margin: 4px 0 0; font-size: 22px; line-height: 28px; font-weight: 600; }
-.luzes { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 12px; font-size: 13px; line-height: 18px; color: var(--sobre-monitor-2); }
-.luzes span { display: inline-flex; align-items: center; gap: 6px; }
 
 /* ---------- fila ---------- */
 .linha-item { display: flex; gap: 12px; align-items: flex-start; }
@@ -438,46 +436,115 @@ textarea { resize: vertical; line-height: 22px; }
 .saude > .item { flex: 1; }
 .opcao .ic, .criar-sistema > .ic { color: var(--suave); }
 
-/* ---------- equipe de IA (aba Monitor) ---------- */
-.equipe { display: grid; gap: 8px; }
-.agente { display: grid; gap: 8px; }
-.agente > summary { display: grid; gap: 8px; list-style: none; cursor: pointer; }
-.agente > summary::-webkit-details-marker { display: none; }
-.agente-topo { display: flex; gap: 12px; align-items: flex-start; }
-.agente-topo .item { flex: 1; min-width: 0; gap: 2px; }
-.agente-icone { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px;
+/* ---------- aba Agentes: o Carlos no topo e a equipe em linhas ---------- */
+.agente-icone { position: relative; flex: none; display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px;
   border-radius: 10px; background: var(--elevado); color: var(--texto); }
 .agente-icone .ic { width: 18px; height: 18px; }
-.agente-papel { font-size: 13px; line-height: 18px; color: var(--suave); }
-.agente-ia { flex: none; }
-.agente-situacao { display: flex; gap: 8px; align-items: flex-start; font-size: 15px; line-height: 20px; font-weight: 500; }
-.agente-situacao .ponto { flex: none; margin-top: 6px; }
-.agente-meta { padding-left: 16px; font-size: 13px; line-height: 18px; color: var(--texto-2); }
-.agente-mais { justify-self: start; padding-left: 16px; font-size: 13px; line-height: 18px; font-weight: 500; color: var(--texto-2);
-  text-decoration: underline; text-underline-offset: 3px; }
-.agente[open] .agente-mais { display: none; }
-.agente-detalhe { margin: 0; padding-top: 8px; border-top: 1px solid var(--linha); font-size: 14px; line-height: 20px; color: var(--texto-2); }
-.agente.saude-erro .agente-icone { background: var(--cartao); }
-
-/* ---------- aba Agentes: página de cada agente, revisor e uso do Claude ---------- */
-.agente-link { cursor: pointer; transition: background-color .15s ease; }
-@media (hover: hover) { .agente-link:hover, .voltar:hover { background: var(--elevado); } }
-.agente-link:active, .atalho:active, .criar-sistema:active, .hero-hoje:active { background: var(--elevado); }
+.agente-icone .ponto { position: absolute; right: -3px; bottom: -3px; width: 10px; height: 10px; box-shadow: 0 0 0 2px var(--cartao); }
+.agente-icone .ponto.desligado { background: var(--cartao); box-shadow: 0 0 0 2px var(--cartao), inset 0 0 0 2px var(--suave); }
+.linha-agente { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto 16px; align-items: center; gap: 2px 12px; width: 100%;
+  min-height: 64px; padding: 12px 16px; text-align: left; }
+.linha-agente:active { transform: none; background: var(--elevado); }
+.linha-agente .item { display: grid; gap: 2px; }
+.linha-agente > .ic { width: 16px; height: 16px; color: var(--suave); }
+.linha-agente .agente-nota:empty { display: none; }
+.linha-agente > .ic:last-child { grid-column: 4; }
+.agente-frase { font-size: 13px; line-height: 18px; color: var(--texto-2); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  overflow: hidden; overflow-wrap: anywhere; }
+.agente-ordens { font-size: 13px; line-height: 18px; font-weight: 500; color: var(--texto); }
+.agente-nota { font-family: var(--mono); font-size: 15px; line-height: 20px; font-variant-numeric: tabular-nums; color: var(--texto-2); }
+.agente-nota.baixa { color: var(--erro); font-weight: 600; }
+@media (hover: hover) { .linha-agente:hover, .voltar:hover { background: var(--elevado); } .linha-agente:hover .agente-icone { background: var(--cartao); } }
+.linha-agente:focus-visible { outline-offset: -2px; }
+.criar-sistema:active { background: var(--elevado); }
 .hero-hoje:active { background: rgba(255, 255, 255, .12); }
-/* o mesmo anel de foco do resto (no claro, o amarelo sobre o branco quase não aparecia) */
-.agente-link:focus-visible, .atalho:focus-visible { outline: 2px solid var(--foco); outline-offset: 2px; }
-.agente-link .agente-mais { display: inline-flex; align-items: center; gap: 4px; text-decoration: none; }
-.agente-link .agente-mais .ic { width: 14px; height: 14px; }
+
+.ficha { display: grid; gap: 12px; }
+.ficha-papel { margin: 0; font-size: 15px; line-height: 22px; }
+.ficha dl { display: grid; margin: 0; }
+.ficha dt { padding-top: 10px; border-top: 1px solid var(--linha); font-size: 13px; line-height: 18px; color: var(--suave); }
+.ficha dd { margin: 0; padding-bottom: 10px; font-size: 15px; line-height: 21px; overflow-wrap: anywhere; }
+.ficha dd .ponto { display: inline-block; margin-right: 8px; vertical-align: 1px; }
+.ficha dd b { font-weight: 500; }
+.ficha dd .feito-volta { display: block; margin-top: 2px; }
+.ficha .agente-detalhe { margin: 0; padding-top: 12px; border-top: 1px solid var(--linha); font-size: 14px; line-height: 20px; color: var(--texto-2); }
+.ficha .discreto { justify-self: start; }
+
+.carlos-topo { display: flex; align-items: center; gap: 12px; }
+.carlos-rosto { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 12px;
+  background: var(--sobre-monitor); color: var(--monitor); }
+.carlos-rosto .ic { width: 32px; height: 32px; stroke-width: 1.5; }
+.conversa-quem { flex: 1; min-width: 0; display: grid; }
+.conversa-quem b { font-size: 16px; line-height: 20px; }
+.carlos-nota { flex: none; display: grid; justify-items: end; }
+.carlos-nota b { font-family: var(--mono); font-size: 20px; line-height: 24px; font-weight: 500; }
+.carlos-fala { margin: 16px 0 0; font-size: 17px; line-height: 24px; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5; overflow: hidden; }
+.carlos-acoes { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.carlos-acoes .principal { display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: auto; min-height: 44px; margin: 0;
+  padding: 0 16px; font-size: 15px; }
+.carlos-cobranca { padding: 0 14px; font-size: 15px; font-weight: 500; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .2); }
+.carlos-cobranca:active { background: var(--monitor-linha); }
+
+/* ---------- conversa com o Carlos, em tela cheia ---------- */
+body.em-conversa { overflow: hidden; }
+.conversa { position: fixed; z-index: 5; top: 0; left: 0; right: 0; height: 100vh; height: 100dvh; display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto auto; background: var(--fundo); }
+.conversa > * { width: 100%; max-width: 640px; margin: 0 auto; }
+.conversa-topo { display: flex; align-items: center; gap: 10px; padding: calc(8px + env(safe-area-inset-top)) 12px 8px 8px; border-bottom: 1px solid var(--linha); }
+.conversa-topo .carlos-rosto { width: 36px; height: 36px; border-radius: 10px; background: var(--texto); color: var(--fundo); }
+.conversa-topo .carlos-rosto .ic { width: 27px; height: 27px; }
+.conversa-topo .discreto { flex: none; }
+.conversa-topo .suave { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conversa-corpo { overflow-y: auto; overscroll-behavior: contain; padding: 12px 16px; display: flex; flex-direction: column; gap: 12px; }
+.conversa-corpo:focus-visible { outline: none; }
+.conversa-corpo > :first-child { margin-top: auto; }
+.msg-dia { align-self: center; padding: 4px 0; font-size: 12px; line-height: 16px; color: var(--suave); }
+.msg-linha { display: grid; justify-items: start; gap: 6px; max-width: 88%; }
+.msg-linha.minha { align-self: flex-end; justify-items: end; }
+.msg { min-width: 0; max-width: 100%; padding: 10px 14px; border-radius: 16px 16px 16px 4px; background: var(--cartao); box-shadow: var(--sombra), 0 0 0 1px var(--linha); }
+.minha .msg { border-radius: 16px 16px 4px 16px; background: var(--texto); color: var(--fundo); box-shadow: none; }
+.msg-texto { margin: 0; font-size: 16px; line-height: 23px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.msg-cobranca { margin: 8px 0 0; padding-top: 8px; border-top: 1px solid var(--linha); font-size: 14px; line-height: 20px; color: var(--texto-2); overflow-wrap: anywhere; }
+.msg-cobranca b { color: var(--texto); }
+.msg-hora { display: block; margin-top: 4px; font-size: 11px; line-height: 14px; color: var(--suave); }
+.minha .msg-hora { color: inherit; opacity: .7; text-align: right; }
+.msg.pensando { display: flex; gap: 5px; padding: 15px 16px; }
+.msg.pensando i { width: 7px; height: 7px; border-radius: 50%; background: var(--suave); animation: digitar 1.2s ease-in-out infinite; }
+.msg.pensando i:nth-child(2) { animation-delay: .15s; }
+.msg.pensando i:nth-child(3) { animation-delay: .3s; }
+@keyframes digitar { 0%, 60%, 100% { opacity: .3; } 30% { opacity: 1; } }
+/* o que ele mudou de verdade, em linhas de um recibo só */
+.feitos { width: 100%; padding: 0 14px; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--linha-campo); }
+.feito { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 0 8px; padding: 10px 0 6px; font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
+.feito + .feito { border-top: 1px solid var(--linha); }
+.feito-texto b { display: block; }
+.feito > .ic { width: 16px; height: 16px; margin-top: 2px; color: var(--ok); }
+.feito.negado > .ic { color: var(--erro); }
+.feito.desfeito { color: var(--suave); }
+.feito.desfeito > .ic { color: var(--suave); }
+.feito.desfeito .feito-texto { text-decoration: line-through; }
+.feito > .feito-volta { grid-column: 2; justify-self: start; }
+.feito-volta { min-height: 32px; padding: 0; border-radius: 6px; font-size: 14px; line-height: 20px; font-weight: 500; color: var(--texto-2);
+  text-decoration: underline; text-underline-offset: 3px; text-align: left; }
+span.feito-volta { display: inline-flex; align-items: center; text-decoration: none; }
+.conversa-sugestoes { display: flex; gap: 8px; overflow-x: auto; padding: 4px 16px 8px; scrollbar-width: none; }
+.conversa-sugestoes::-webkit-scrollbar { display: none; }
+.conversa-sugestoes .chip { flex: none; }
+.conversa-form { display: grid; grid-template-columns: minmax(0, 1fr) 44px; align-items: end; gap: 8px;
+  padding: 8px 12px calc(8px + env(safe-area-inset-bottom)) 16px; border-top: 1px solid var(--linha); background: var(--fundo); }
+.conversa-form textarea { min-height: 44px; max-height: 132px; padding: 10px 14px; border-radius: 14px; resize: none; }
+.enviar { display: grid; place-items: center; width: 44px; height: 44px; min-height: 0; padding: 0; border-radius: 14px; background: var(--amarelo); color: var(--sobre-amarelo); }
+.enviar:disabled { background: var(--elevado); color: var(--suave); opacity: 1; }
+.enviar .ic { width: 20px; height: 20px; }
+
+/* ---------- página de cada agente, revisor e uso do Claude ---------- */
 .voltar { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; margin: 16px 0 -8px -6px; padding: 0 8px 0 2px;
   border: 0; border-radius: 10px; background: transparent; color: var(--texto-2); font: inherit; font-size: 15px; font-weight: 500; cursor: pointer; }
 .voltar svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .pagina-agente { margin-top: 8px; }
 .pagina-agente > .discreto { margin-top: 8px; }
-.atalho { display: flex; gap: 12px; align-items: center; margin: 8px 0; cursor: pointer; }
-.atalho .item { flex: 1; min-width: 0; gap: 2px; }
-.atalho > .ic { flex: none; width: 18px; height: 18px; color: var(--suave); }
-.atalho .titulo-item { overflow-wrap: anywhere; }
-.limite { display: grid; gap: 12px; margin: 8px 0; }
+.limite { display: grid; gap: 12px; margin: 16px 0 8px; }
 .limite .titulo-aba { margin: 0; }
 .limite-janela { display: grid; gap: 4px; }
 .limite-rotulo { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; line-height: 20px; }
