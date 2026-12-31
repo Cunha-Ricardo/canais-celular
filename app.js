@@ -40,6 +40,7 @@ const ICONES = {
   lapis: ["M21.2 6.8a2.8 2.8 0 0 0-4-4L3.8 16.2a2 2 0 0 0-.5.8l-1.3 4.4a.5.5 0 0 0 .6.6l4.4-1.3a2 2 0 0 0 .8-.5z", "M15 5l4 4"],
   certo: ["M20 6 9 17l-5-5"], x: ["M18 6 6 18", "M6 6l12 12"], direita: ["m9 18 6-6-6-6"], fora: ["M7 7h10v10", "M7 17 17 7"],
   tendencia: ["M3 17l6-6 4 4 8-8", "M14 7h7v7"], queda: ["M3 7l6 6 4-4 8 8", "M14 17h7v-7"], grafico:["M3 3v18h18", "M18 17V9", "M13 17V5", "M8 17v-3"],
+  texto: ["M4 6h12", "M4 11h12", "M4 16h6", "m13.5 17 2.5 2.5 5-5"],
   alvo: ["M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18", "M12 8a4 4 0 1 0 0 8 4 4 0 1 0 0-8", "M12 12h.01"],
   nuvem: ["M17.5 19H9a7 7 0 1 1 6.7-9h1.8a4.5 4.5 0 1 1 0 9z"],
   pc: ["M4 4h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z", "M8 21h8", "M12 17v4"],
@@ -295,6 +296,9 @@ function quandoLegivel(momento) {
 }
 const posicao = (d) => Number.isFinite(Number(d.posicao)) && d.posicao !== null && d.posicao !== undefined ? Number(d.posicao) : Infinity;
 const agendado = (d) => /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(d.agendado_para || "") ? d.agendado_para : "";
+// preso a uma data (agenda.vale_ate): passou do dia, não sai mais; nos últimos 3 dias do prazo, passa na frente
+const valeAte = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d.vale_ate || "") ? d.vale_ate : "";
+const foraDoPrazo = (d, dia) => !!valeAte(d) && valeAte(d) < dia && !agendado(d);
 function ordemDeSaida() {
   return [...estado.fila].sort((x, y) => (agendado(x.dados) || "9") .localeCompare(agendado(y.dados) || "9") ||
     posicao(x.dados) - posicao(y.dados) || x.nome.localeCompare(y.nome));
@@ -305,7 +309,13 @@ function previsao() {
   const quando = {};
   for (const momento of proximos(estado.perfil, 40, estado.slots)) {
     let i = restantes.findIndex((r) => agendado(r.dados) && agendado(r.dados) <= momento);
-    if (i < 0) i = restantes.findIndex((r) => !agendado(r.dados));
+    const dia = momento.slice(0, 10), perto = new Date(Date.parse(dia + "T12:00:00Z") + 3 * 864e5).toISOString().slice(0, 10);
+    const livre = (r) => !agendado(r.dados) && !foraDoPrazo(r.dados, dia);
+    if (i < 0) {
+      const vencendo = restantes.filter((r) => livre(r) && valeAte(r.dados) && valeAte(r.dados) <= perto)
+        .sort((x, y) => valeAte(x.dados).localeCompare(valeAte(y.dados)))[0];
+      i = vencendo ? restantes.indexOf(vencendo) : restantes.findIndex(livre);
+    }
     if (i < 0) continue;
     quando[restantes[i].nome] = momento;
     restantes.splice(i, 1);
@@ -367,6 +377,9 @@ function desenharFila() {
     const avisos = el("div", {classe: "etiquetas"},
       d.aprovado ? null : el("span", {classe: "etiqueta espera", texto: "esperando aprovação"}),
       d.duracao_s > LONGO_S ? el("span", {classe: "etiqueta espera", texto: "longo para o canal"}) : null,
+      !valeAte(d) ? null : foraDoPrazo(d, agoraNoFuso(fuso(estado.perfil)).slice(0, 10)) ?
+        el("span", {classe: "etiqueta alerta", texto: "passou da data, não sai"}) :
+        el("span", {classe: "etiqueta", texto: `vale até ${valeAte(d).slice(8, 10)}/${valeAte(d).slice(5, 7)}`}),
       marcas[(d.pronto || {}).sha256] > 1 ? el("span", {classe: "etiqueta alerta", texto: "repetido"}) : null);
     const botao = (nome, rotulo, acao) => el("button", {type: "button", "aria-label": rotulo, title: rotulo, onclick: acao}, icone(nome));
     const acoes = el("div", {classe: "acoes"},
@@ -1055,7 +1068,7 @@ function saudeDoMonitor() {
   return itens;
 }
 // ---------- equipe de IA (cada especialista com o que faz, o sinal, o que fez e quando roda de novo) ----------
-const ICONE_AGENTE = {pc: "pc", olheiro: "tendencia", roteirista: "lapis", revisor: "olho", analista: "grafico",
+const ICONE_AGENTE = {pc: "pc", olheiro: "tendencia", roteirista: "lapis", editor: "texto", revisor: "olho", analista: "grafico",
   aprendizado: "alvo", comentarios: "balao", publicador: "nuvem", episodios: "filme", gerente: "relatorio", diretor: "maleta"};
 function equipeDoMonitor() {
   const m = estado.monitor, saude = saudeDoMonitor();
@@ -1117,7 +1130,7 @@ function cartaoAgente(a, aberto = false) {
     ...corpo, el("span", {classe: "agente-mais"}, "Abrir a página", icone("direita")));
 }
 // ---------- página de cada agente (dentro da aba Agentes) ----------
-const PAGINA_AGENTE = {revisor: "pagina-revisor", roteirista: "pagina-roteirista", analista: "pagina-analista",
+const PAGINA_AGENTE = {revisor: "pagina-revisor", editor: "pagina-editor", roteirista: "pagina-roteirista", analista: "pagina-analista",
   olheiro: "pagina-olheiro", comentarios: "pagina-comentarios", publicador: "pagina-publicador",
   episodios: "pagina-episodios", gerente: "pagina-gerente", diretor: "pagina-diretor"};
 function abrirAgente(id) {
@@ -1139,6 +1152,7 @@ function desenharAgente() {
   $("agente-cartao").replaceChildren(cartaoAgente(a, true));
   for (const [id, pagina] of Object.entries(PAGINA_AGENTE)) $(pagina).hidden = id !== a.id;
   if (a.id === "revisor") desenharRevisor();
+  if (a.id === "editor") desenharEditor();
   if (a.id === "analista") desenharAnalista();
   if (a.id === "publicador") { desenharLinks(); desenharDespertador(); }
   if (a.id === "episodios") desenharEpisodios();
@@ -1146,7 +1160,7 @@ function desenharAgente() {
   if (a.id === "diretor") desenharDiretor();
 }
 // Diretor Carlos (diretor.py): a nota, as cobranças (com quantas vezes já cobrou), as ordens e as anteriores
-const NOME_AGENTE = {empresa: "A empresa", roteirista: "Roteirista e animador", olheiro: "Olheiro de tendências",
+const NOME_AGENTE = {empresa: "A empresa", roteirista: "Roteirista e animador", editor: "Editor de roteiro", olheiro: "Olheiro de tendências",
   revisor: "Revisor visual", analista: "Analista de números", comentarios: "Atendente de comentários",
   publicador: "Publicador", episodios: "Episódios na nuvem", gerente: "Gerente do canal", dono: "Você (dono)"};
 const NIVEL_COBRANCA = {grave: ["GRAVE", "erro"], media: ["MÉDIA", "espera"], leve: ["LEVE", "espera"]};
@@ -1310,21 +1324,22 @@ function desenharFaltam() {
   if (faltam.length > 6) lista.append(el("p", {classe: "suave", texto: `E mais ${faltam.length - 6}.`}));
   const esperando = meu && meu !== ped.atendido && meu !== ped.id;
   const situacao = ped.situacao === "revisando" ? semPonto(ped.texto || "Revisando os vídeos que faltam") + ". O resultado aparece aqui quando terminar." :
-    esperando ? (ped.id === meu && ped.texto ? semPonto(ped.texto) + "." : "Pedido enviado. O PC revisa na próxima volta (até 15 min, com o PC ligado).") :
+    esperando ? (ped.id === meu && ped.texto ? semPonto(ped.texto) + "." : naNuvem() ? "Pedido enviado. A nuvem começa em alguns minutos." :
+      "Pedido enviado. O PC revisa na próxima volta (até 15 min, com o PC ligado).") :
     !faltam.length ? "Todos os vídeos prontos da fila já foram revisados." :
-    ped.texto ? `Último pedido: ${semPonto(ped.texto)}.` : "A IA assiste a 12 quadros de cada vídeo, até 12 por vez. Usa o plano do Claude do PC.";
+    ped.texto ? `Último pedido: ${semPonto(ped.texto)}.` : "A IA assiste a 12 quadros de cada vídeo, até 12 por vez. Os próximos a ir ao ar ele revisa sozinho, 4 por dia.";
   $("revisor-faltam-situacao").textContent = situacao;
   $("botao-revisar-faltam").hidden = !faltam.length || ped.situacao === "revisando" || esperando;
 }
 async function pedirRevisao() {
   const n = ((estado.monitor && estado.monitor.revisar && estado.monitor.revisar.faltam) || []).length;
-  if (!n || !confirm(`Pedir ao revisor visual para revisar ${Math.min(n, 12)} ${n === 1 ? "vídeo" : "vídeos"}? Usa o plano do Claude do PC.`)) return;
+  if (!n || !confirm(`Pedir ao revisor visual para revisar ${Math.min(n, 12)} ${n === 1 ? "vídeo" : "vídeos"}? Usa o plano do Claude.`)) return;
   const id = "r-" + new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "") + "-" + Math.random().toString(36).slice(2, 6);
   try {
     await gravar([{caminho: `${base()}/controle/revisar.json`, conteudo: json({id, quando: new Date().toISOString()})}],
       "celular: revisar os vídeos que faltam");
     estado.revisarPedido = id;
-    aviso("Pedido enviado. O PC revisa na próxima volta.");
+    aviso(naNuvem() ? "Pedido enviado. A nuvem começa em alguns minutos." : "Pedido enviado. O PC revisa na próxima volta.");
   } catch (e) { aviso("Não deu para enviar o pedido: " + (e.message || e), true); }
   desenharFaltam();
 }
@@ -1364,6 +1379,7 @@ function desenharRevisor() {
         situacao ? el("span", {classe: "etiqueta " + situacao[0], texto: situacao[1]}) : null,
         r.formato === "longo" ? el("span", {classe: "etiqueta quando", texto: "episódio longo"}) : null),
       linkDoVideo(r),
+      r.conserto ? el("div", {classe: "suave", texto: r.conserto}) : null,
       ...(r.pontos || []).map((p) => el("div", {classe: "ponto-revisao" + (p.nivel === "erro" ? " erro" : ""), texto: p.texto})),
       r.mais ? el("div", {classe: "suave", texto: `e mais ${r.mais} ${r.mais === 1 ? "ponto" : "pontos"} menores`}) : null,
       naFila && naFila.dados.aprovado !== true ? el("div", {classe: "acoes"},
@@ -1372,6 +1388,30 @@ function desenharRevisor() {
   }
   if (!revs.length) lista.append(el("p", {classe: "suave", texto: estado.monitor && !estado.monitor.revisoes ?
     "Atualize o app do PC para ver as revisões aqui." : "O revisor ainda não assistiu a nenhum vídeo."}));
+}
+// editor de roteiro (editor.py): a nota de cada leitura, o que quem nunca viu o canal entendeu e o que mudou
+const notaBr = (n) => String(n).replace(".", ",");
+function desenharEditor() {
+  const lidos = (estado.monitor && estado.monitor.editados) || [];
+  $("editor-contagem").textContent = lidos.length ? `${lidos.length} mais recentes` : "";
+  const lista = $("editor-lista"); lista.replaceChildren();
+  for (const r of lidos) {
+    const naFila = estado.fila.find((i) => i.nome === r.arquivo);
+    lista.append(el("div", {classe: "cartao item revisao" + (r.nota < 6 ? " com-erro" : "")},
+      el("div", {classe: "titulo-item", texto: r.titulo}),
+      el("div", {classe: "suave", texto: "lido " + quandoLegivel(r.quando)}),
+      el("div", {classe: "etiquetas"},
+        el("span", {classe: "etiqueta nota-revisao " + (r.nota >= 6.5 ? "ok" : "alerta"),
+          texto: `nota ${notaBr(r.nota)}` + (r.reescrito ? ` (era ${notaBr(r.antes)})` : "")}),
+        r.reescrito ? el("span", {classe: "etiqueta", texto: "reescrito"}) : null,
+        naFila ? el("span", {classe: "etiqueta " + (naFila.dados.aprovado === true ? "quando" : "espera"),
+          texto: naFila.dados.aprovado === true ? "na fila" : "esperando aprovação"}) : null),
+      r.entendeu ? el("div", {classe: "ponto-revisao"}, el("b", {texto: "Entendeu: "}), r.entendeu) : null,
+      r.mudou ? el("div", {classe: "ponto-revisao"}, el("b", {texto: "Mudou: "}), r.mudou) : null,
+      ...(r.reescrito ? [] : (r.problemas || []).map((p) => el("div", {classe: "ponto-revisao", texto: p}))),
+      r.falas_antes ? el("details", {}, el("summary", {texto: "Como eram as falas"}), el("p", {classe: "suave", texto: r.falas_antes})) : null));
+  }
+  if (!lidos.length) lista.append(el("p", {classe: "suave", texto: "O editor ainda não leu nenhum roteiro. Ele entra em cada vídeo novo da IA."}));
 }
 function desenharAnalista() {
   const me = (estado.monitor && estado.monitor.melhoria) || {};
@@ -1517,15 +1557,18 @@ function pcParado() {
   const m = estado.monitor;
   return !m || (Date.now() - Date.parse(m.atualizado)) / 36e5 > ((m.pc || {}).nuvem ? 26 : ((m.pc || {}).parado_h || 2));
 }
+const naNuvem = () => !!((estado.monitor || {}).pc || {}).nuvem;  // produção inteira na nuvem: o PC pode ficar desligado
+const pedidoEnviado = () => naNuvem() ? "Pedido enviado. A nuvem começa em alguns minutos." :
+  pcParado() ? "Pedido guardado. O PC está desligado: a IA começa quando ele ligar." : "Pedido enviado. O PC começa em até 15 minutos.";
 function pedidosComSituacao() {
   const doPc = Object.fromEntries((((estado.monitor || {}).pedidos) || []).map((p) => [p.id, p]));
   return [...((estado.criar || {}).pedidos || [])].reverse().map((p) => ({...p, ...(doPc[p.id] || {
-    situacao: "enviado", texto: pcParado() ? "O PC está desligado: o pedido espera ele ligar." :
-      "Enviado. O PC pega em até 15 minutos."})}));
+    situacao: "enviado", texto: naNuvem() ? "Enviado. A nuvem começa em alguns minutos." :
+      pcParado() ? "O PC está desligado: o pedido espera ele ligar." : "Enviado. O PC pega em até 15 minutos."})}));
 }
-// ---------- Ideias de hoje (pauta do olheiro de tendências, montada no PC e enviada no monitor) ----------
+// ---------- Ideias de hoje (pauta do olheiro de tendências, lida do monitor) ----------
 const URGENCIA = {hoje: ["espera", "em alta hoje"], semana: ["quando", "esta semana"], sempre: ["", "a qualquer hora"]};
-const FONTE = {tendencia: "Google", youtube: "YouTube", comentario: "comentários", calendario: "data do ano", canal: "o que já funcionou"};
+const FONTE = {tendencia: "Google", youtube: "YouTube", busca: "o que o público busca", comentario: "comentários", calendario: "data do ano", canal: "o que já funcionou"};
 function temaDaIdeia(i) {  // o mesmo texto que o PC usa (olheiro.como_tema): o PC marca a ideia como usada por ele
   const extra = ` (tipo ${i.tipo}${i.gancho ? `; capa: ${i.gancho}` : ""})`;
   return i.tema.slice(0, 200 - extra.length) + extra;
@@ -1547,9 +1590,12 @@ function desenharPauta() {
       el("div", {classe: "etiquetas"},
         el("span", {classe: "etiqueta " + classe, texto: rotulo}),
         el("span", {classe: "etiqueta", texto: i.tipo}),
+        i.potencial ? el("span", {classe: "etiqueta nota-revisao " + (i.potencial >= 7.5 ? "ok" : ""), texto: `nota ${notaBr(i.potencial)}`}) : null,
+        i.vale_ate ? el("span", {classe: "etiqueta alerta", texto: `vale até ${i.vale_ate.slice(8, 10)}/${i.vale_ate.slice(5, 7)}`}) : null,
         longo ? el("span", {classe: "etiqueta quando", texto: "episódio longo"}) : null,
         el("span", {classe: "etiqueta", texto: "fonte: " + (FONTE[i.fonte] || i.fonte)})),
       i.gancho ? el("div", {classe: "ideia-capa", texto: `Capa: “${i.gancho}”`}) : null,
+      i.primeira_fala ? el("div", {classe: "ideia-porque", texto: `Começa assim: “${i.primeira_fala}”`}) : null,
       el("div", {classe: "ideia-porque", texto: i.por_que}),
       el("div", {classe: "acoes"}, longo ?
         el("span", {classe: "suave", texto: "Entra no episódio de sábado, se você não pedir outro tema."}) :
@@ -1558,13 +1604,13 @@ function desenharPauta() {
   }
 }
 async function pedirIdeia(i) {
-  if (!confirm(`Pedir à IA o vídeo "${i.tema.slice(0, 90)}"? Usa o plano do Claude do PC.`)) return;
+  if (!confirm(`Pedir à IA o vídeo "${i.tema.slice(0, 90)}"? Usa o plano do Claude.`)) return;
   const agora = new Date();
   const id = agora.toISOString().slice(0, 16).replace(/[-:T]/g, "") + "-" + Math.random().toString(36).slice(2, 6);
   try {
     await gravarPedidos((ps) => [...ps, {id, tema: temaDaIdeia(i), quantidade: 1, quando: agora.toISOString(), ideia: i.id}],
       "celular: pedido de vídeo da pauta");
-    aviso(pcParado() ? "Pedido guardado. O PC está desligado: a IA começa quando ele ligar." : "Pedido enviado. O PC começa em até 15 minutos.");
+    aviso(pedidoEnviado());
   } catch (e) { aviso("Não enviou o pedido: " + e.message, true); }
   desenharCriar();
 }
@@ -1618,14 +1664,14 @@ async function pedir() {
   const tema = criarForm.modo === "tema" ? $("criar-tema").value.replace(/\s+/g, " ").trim().slice(0, 300) : "";
   if (criarForm.modo === "tema" && tema.length < 8) return aviso("Escreva a ideia do vídeo (ou toque em \"A IA escolhe\").", true);
   const q = criarForm.quantidade;
-  if (!confirm(`Pedir ${q} ${q === 1 ? "vídeo" : "vídeos"} à IA${tema ? ` sobre "${tema.slice(0, 80)}"` : ""}? Usa o plano do Claude do PC.`)) return;
+  if (!confirm(`Pedir ${q} ${q === 1 ? "vídeo" : "vídeos"} à IA${tema ? ` sobre "${tema.slice(0, 80)}"` : ""}? Usa o plano do Claude.`)) return;
   const agora = new Date();
   const id = agora.toISOString().slice(0, 16).replace(/[-:T]/g, "") + "-" + Math.random().toString(36).slice(2, 6);
   $("botao-pedir").disabled = true;
   try {
     await gravarPedidos((ps) => [...ps, {id, tema, quantidade: q, quando: agora.toISOString()}], "celular: pedido de vídeo à IA");
     $("criar-tema").value = ""; contarTema();
-    aviso(pcParado() ? "Pedido guardado. O PC está desligado: a IA começa quando ele ligar." : "Pedido enviado. O PC começa em até 15 minutos.");
+    aviso(pedidoEnviado());
   } catch (e) { aviso("Não enviou o pedido: " + e.message, true); }
   finally { $("botao-pedir").disabled = false; }
   desenharCriar();
