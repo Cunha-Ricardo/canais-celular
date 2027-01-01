@@ -488,6 +488,8 @@ textarea { resize: vertical; line-height: 22px; }
 .carlos-nota b { font-family: var(--mono); font-size: 20px; line-height: 24px; font-weight: 500; }
 .carlos-fala { margin: 16px 0 0; font-size: 17px; line-height: 24px; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical;
   -webkit-line-clamp: 5; overflow: hidden; }
+.carlos-atraso { display: flex; gap: 8px; margin: 12px 0 0; font-size: 14px; line-height: 20px; color: #ffb4a8; overflow-wrap: anywhere; }
+.carlos-atraso .ic { flex: none; margin-top: 2px; }
 .carlos-acoes { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
 .carlos-acoes .principal { display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: auto; min-height: 44px; margin: 0;
   padding: 0 16px; font-size: 15px; }
