@@ -147,6 +147,8 @@ code { font-family: var(--mono); font-size: .88em; padding: 1px 4px; border-radi
   font: 500 13px/1 var(--mono); background: var(--elevado); color: var(--texto-2); }
 .vez .numero { background: var(--amarelo); color: var(--sobre-amarelo); }
 .capa-fila { flex: none; width: 44px; height: 78px; object-fit: cover; border-radius: 8px; margin-left: auto; background: var(--elevado); }
+.capa-fila.deitada { width: 78px; height: 44px; }  /* episódio: o vídeo é 16:9, e a capa em pé cortava o texto */
+.capa-hero.deitada { width: 128px; height: 72px; }
 .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 13px; line-height: 18px; color: var(--suave);
   font-variant-numeric: tabular-nums; }
 .meta .hora { color: var(--texto-2); }
@@ -155,6 +157,8 @@ code { font-family: var(--mono); font-size: .88em; padding: 1px 4px; border-radi
 .mover { display: flex; gap: 2px; padding: 2px; border-radius: 10px; background: var(--elevado); }
 .mover button { width: 36px; height: 32px; min-height: 0; padding: 0; border-radius: 8px; display: grid; place-items: center; color: var(--texto-2); }
 .mover button:active { background: var(--segmento); color: var(--texto); }
+.mover button:disabled { opacity: .35; }
+.mover button.com-texto { width: auto; padding: 0 10px; font-size: 13px; font-weight: 500; }
 .aprovar { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 14px; border-radius: 10px;
   font-size: 14px; font-weight: 500; }
 .aprovar.ligado { background: var(--ok-fundo); color: var(--ok); }
@@ -340,6 +344,9 @@ textarea { resize: vertical; line-height: 22px; }
 .resposta-canal { margin: 4px 0 0; padding: 8px 12px; border-radius: 10px; background: var(--elevado); font-size: 14px; line-height: 20px;
   white-space: pre-wrap; overflow-wrap: anywhere; }
 .comentario > .discreto { justify-self: start; margin-top: 8px; }
+.sugestao { margin-top: 8px; padding: 8px 12px; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--linha-campo); }
+.sugestao p { margin: 2px 0 0; font-size: 14px; line-height: 20px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.comentario > .botoes { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .responder { display: grid; gap: 8px; margin-top: 8px; }
 .responder .principal.pequeno { justify-self: end; }
 .prontas { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -421,6 +428,7 @@ textarea { resize: vertical; line-height: 22px; }
   h1 { font-size: 26px; line-height: 32px; }
   .hero-hora { font-size: 34px; line-height: 40px; }
   .capa-hero { width: 60px; height: 107px; }
+  .capa-hero.deitada { width: 107px; height: 60px; }
   .hero-stat { padding: 0 8px; }
   .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .kpis .kpi:nth-child(3) { grid-column: span 2; }
