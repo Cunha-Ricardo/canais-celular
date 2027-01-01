@@ -1131,6 +1131,8 @@ function equipeDoMonitor() {
       const p = saudePostagem(), prox = proximos(estado.perfil, 1, estado.slots || {})[0];
       s = {sinal: p.sinal, frase: p.frase};
       extra = {feito: p.detalhe.replace(/^Último post: /, "Postou "), ultimo: "", proximo: prox ? quandoLegivel(prox) : ""};
+    } else if (a.id === "diretor" && atrasoDoCarlos()) {
+      s = {sinal: "erro", frase: atrasoDoCarlos()};
     } else if (a.id === "episodios") {  // feitos no servidor do GitHub: a situação vem da própria nuvem
       const sit = (estado.episodios && estado.episodios.situacao) || null;
       if (sit) {
@@ -1522,12 +1524,19 @@ function textoSimples(caixa, texto) {
     caixa.append(el("p", {classe: /^\*\*.*\*\*$/.test(t) ? "destaque" : "", texto: limpo(t)}));
   }
 }
+function atrasoDoCarlos() {  // a cobrança que já devia ter saído há 1 h e não saiu, com o motivo que a nuvem anotou
+  const d = estado.diretor || {}, hora = String((d.ultima || {}).proxima || "");
+  if (!temCarlos() || !(Date.now() - Date.parse(hora) > 3600e3)) return "";
+  const motivo = semPonto((d.falha || {}).texto);
+  return `A cobrança das ${hora.slice(11, 13)}h não saiu${motivo ? ": " + motivo : ""}.`;
+}
 function falaDoCarlos() {  // o chefe no topo da aba: a última coisa que ele disse e a conversa
-  const ed = (estado.diretor && estado.diretor.ultima) || {}, fala = ultimaDoCarlos(), nova = conversaNova();
+  const ed = (estado.diretor && estado.diretor.ultima) || {}, fala = ultimaDoCarlos(), nova = conversaNova(), atraso = atrasoDoCarlos();
   return [el("div", {classe: "carlos-topo"}, el("span", {classe: "carlos-rosto"}, icone("carlos")),
       el("div", {classe: "conversa-quem"}, el("b", {texto: "Carlos"}), el("span", {classe: "suave-escuro", texto: "diretor da equipe"})),
       ed.chave ? el("div", {classe: "carlos-nota"}, el("b", {texto: `${ed.nota}/10`}), el("span", {classe: "suave-escuro", texto: "nota da equipe"})) : null),
     el("p", {classe: "carlos-fala", texto: fala ? fala.texto : "A primeira cobrança sai às 10h ou às 22h."}),
+    ...(atraso ? [el("p", {classe: "carlos-atraso"}, icone("relogio"), el("span", {texto: atraso}))] : []),
     el("div", {classe: "carlos-acoes"},
       el("button", {type: "button", classe: "principal", onclick: () => abrirConversa()}, icone("balao"), nova ? "Ver a resposta" : "Falar com o Carlos"),
       ed.chave ? el("button", {type: "button", classe: "carlos-cobranca", texto: "Ver a cobrança", onclick: () => abrirAgente("diretor")}) : null)];
