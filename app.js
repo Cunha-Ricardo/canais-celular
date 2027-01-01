@@ -1600,7 +1600,7 @@ function desenharMonitor() {
   for (const l of ((m && m.levas) || []).slice(0, 6)) {
     const ok = l.feitos > 0 && l.feitos >= l.pedidos, nada = !l.feitos;
     levas.append(el("div", {classe: "cartao rodada"},
-      el("span", {classe: "ponto " + (ok ? "ok" : nada ? "erro" : "rodando"), "aria-hidden": "true"}),
+      el("span", {classe: "ponto " + (ok ? "ok" : nada ? "erro" : "espera"), "aria-hidden": "true"}),  // só pulsa o que roda agora
       el("div", {classe: "item"},
         el("div", {classe: "titulo-item", texto: `${l.feitos} de ${l.pedidos} ${l.pedidos === 1 ? "vídeo" : "vídeos"}`}),
         el("div", {classe: "suave", texto: quandoLegivel(l.quando.slice(0, 16)) + (nada ? " · nenhum vídeo saiu" : "")}))));
