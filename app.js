@@ -62,6 +62,7 @@ function icone(nome) {
 }
 // título de uma frase só fica sem o ponto final (o PC escreve as frases com ponto)
 const semPonto = (t) => { const s = String(t || "").trim(); return /\.\s/.test(s) ? s : s.replace(/\.$/, ""); };
+const comPonto = (t) => String(t || "").trim().replace(/\.$/, "") + ".";  // frase que continua ou fecha: um ponto só
 // "hoje 19:00" vira ["hoje", "19:00"]: o horário vai em fonte mono
 const separarHora = (t) => { const i = t.lastIndexOf(" "); return [t.slice(0, i), t.slice(i + 1)]; };
 
@@ -1383,11 +1384,11 @@ function desenharFaltam() {
       el("div", {classe: "item"}, el("div", {classe: "titulo-item", texto: v.titulo}))));
   if (faltam.length > 6) lista.append(el("p", {classe: "suave", texto: `E mais ${faltam.length - 6}.`}));
   const esperando = meu && meu !== ped.atendido && meu !== ped.id;
-  const situacao = ped.situacao === "revisando" ? semPonto(ped.texto || "Revisando os vídeos que faltam") + ". O resultado aparece aqui quando terminar." :
-    esperando ? (ped.id === meu && ped.texto ? semPonto(ped.texto) + "." : naNuvem() ? "Pedido enviado. A nuvem começa em alguns minutos." :
+  const situacao = ped.situacao === "revisando" ? comPonto(ped.texto || "Revisando os vídeos que faltam") + " O resultado aparece aqui quando terminar." :
+    esperando ? (ped.id === meu && ped.texto ? comPonto(ped.texto) : naNuvem() ? "Pedido enviado. A nuvem começa em alguns minutos." :
       "Pedido enviado. O PC revisa na próxima volta (até 15 min, com o PC ligado).") :
     !faltam.length ? "Todos os vídeos prontos da fila já foram revisados." :
-    ped.texto ? `Último pedido: ${semPonto(ped.texto)}.` : "A IA assiste a 12 quadros de cada vídeo, até 12 por vez. Os próximos a ir ao ar ele revisa sozinho, 4 por dia.";
+    ped.texto ? `Último pedido: ${comPonto(ped.texto)}` : "A IA assiste a 12 quadros de cada vídeo, até 12 por vez. Os próximos a ir ao ar ele revisa sozinho, 4 por dia.";
   $("revisor-faltam-situacao").textContent = situacao;
   $("botao-revisar-faltam").hidden = !faltam.length || ped.situacao === "revisando" || esperando;
 }
@@ -1408,14 +1409,14 @@ function linkDoVideo(r) {
   const link = String(r.link || "");
   if (!/^https:\/\/(youtu\.be|github\.com)\//.test(link)) return null;
   return el("a", {classe: "discreto botao-link link-video", href: link, target: "_blank", rel: "noopener noreferrer"},
-    icone(r.link_tipo === "youtube" ? "olho" : "nuvem"), r.link_tipo === "youtube" ? "Ver no YouTube" : "Ver o vídeo avaliado");
+    icone(r.link_tipo === "youtube" ? "olho" : "nuvem"), r.link_tipo === "youtube" ? "Ver no YouTube" : r.antiga ? "Ver o vídeo de agora" : "Ver o vídeo avaliado");
 }
 function desenharRevisor() {
   desenharFaltam();
   const revs = (estado.monitor && estado.monitor.revisoes) || [];
   const semana = revs.filter((r) => r.quando && Date.now() - Date.parse(r.quando.replace(" ", "T")) < 7 * 864e5);
   const media = semana.length ? semana.reduce((s, r) => s + r.nota, 0) / semana.length : 0;
-  const baixas = revs.filter((r) => r.nota < 7).length;
+  const baixas = revs.filter((r) => r.nota < 7 && !r.antiga).length;
   $("revisor-resumo").replaceChildren(
     el("div", {classe: "hero-stat"}, el("b", {texto: semana.length ? media.toFixed(1).replace(".", ",") : "—"}), el("span", {texto: "nota média na semana"})),
     el("div", {classe: "hero-stat"}, el("b", {texto: String(semana.length)}), el("span", {texto: "revisados na semana"})),
@@ -1428,15 +1429,16 @@ function desenharRevisor() {
     const capa = yt ? capaDoYoutube(yt) : capaDaFila(r.slug);
     const situacao = yt ? ["ok", "postado"] : naFila ? (naFila.dados.aprovado === true ? ["quando", "na fila"] :
       ["espera", "esperando aprovação"]) : null;
-    lista.append(el("div", {classe: "cartao item revisao" + (r.nota < 6 ? " com-erro" : "")},
+    lista.append(el("div", {classe: "cartao item revisao" + (r.nota < 6 && !r.antiga ? " com-erro" : "")},
       el("div", {classe: "linha-item"},
         el("div", {classe: "item"}, el("div", {classe: "titulo-item", texto: r.titulo}),
           el("div", {classe: "suave", texto: "revisado " + quandoLegivel(r.quando)})),
         capa),
       el("div", {classe: "etiquetas"},
-        el("span", {classe: "etiqueta nota-revisao " + (r.nota >= 7 ? "ok" : "alerta"), texto: `nota ${String(r.nota).replace(".", ",")}/10`}),
+        el("span", {classe: "etiqueta nota-revisao " + (r.antiga ? "quando" : r.nota >= 7 ? "ok" : "alerta"), texto: `nota ${String(r.nota).replace(".", ",")}/10`}),
         situacao ? el("span", {classe: "etiqueta " + situacao[0], texto: situacao[1]}) : null,
         r.formato === "longo" ? el("span", {classe: "etiqueta quando", texto: "episódio longo"}) : null),
+      r.antiga ? el("div", {classe: "suave", texto: "Nota da versão anterior: o vídeo foi montado de novo e vai ser revisado outra vez."}) : null,
       linkDoVideo(r),
       r.conserto ? el("div", {classe: "suave", texto: r.conserto}) : null,
       ...(r.pontos || []).map((p) => el("div", {classe: "ponto-revisao" + (p.nivel === "erro" ? " erro" : ""), texto: p.texto})),
