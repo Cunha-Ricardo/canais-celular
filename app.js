@@ -224,13 +224,14 @@ async function carregar() {
   // tudo ao mesmo tempo (2026-12-23): um pedido depois do outro, a abertura esperava uns 15 pedidos ao GitHub em fila
   const ler = (caminho) => lerJson(`${base()}/${caminho}`);
   const [perfil, lista, slots, publicados, celular, titulos, numeros, pedidos, respostas, monitor, revisar, episodios, criar, capas,
-    diretor, conversaLida, conversaDono] =
+    diretor, conversaLida, conversaDono, triagem] =
     await Promise.all([ler("perfil.json"), listar(`${base()}/fila`), ler("controle/slots.json"), ler("controle/estado.json"),
       ler("controle/celular.json"), ler("controle/postados.json"), ler("controle/numeros.json"), ler("controle/pedidos.json"),
       ler("controle/respostas.json"), ler("controle/monitor.json"), ler("controle/revisar.json"),
       ler("controle/episodios-nuvem.json"),  // gravado pelo episodio.yml
       ler("controle/criar.json"), listar(`${base()}/capas`),
-      ler("controle/diretor.json"), ler("controle/conversa.json"), ler("controle/conversa-dono.json")]);  // o Carlos (conversa.js)
+      ler("controle/diretor.json"), ler("controle/conversa.json"), ler("controle/conversa-dono.json"),  // o Carlos (conversa.js)
+      ler("controle/comentarios.json")]);  // o Atendente: a resposta sugerida de cada comentário
   estado.perfil = perfil || {};
   $("canal-nome").textContent = estado.perfil.nome || estado.canal;
   const arquivos = lista.filter((a) => a.name.endsWith(".json"));
@@ -243,6 +244,7 @@ async function carregar() {
   estado.numeros = numeros;
   estado.pedidos = pedidos || {};
   estado.respostas = respostas || {};
+  estado.triagem = (triagem || {}).comentarios || {};
   estado.monitor = monitor;
   estado.revisarPedido = (revisar || {}).id || "";
   estado.episodios = episodios;
@@ -329,6 +331,10 @@ function previsao() {
   }
   return quando;
 }
+// a lista da aba: quem sai primeiro em cima. Pela ordem de ordemDeSaida, o agendado para sábado aparecia antes do que
+// sai amanhã. Sem hora prevista (passou do prazo, fila muito comprida) fica no fim.
+const naOrdem = (quando) => ordemDeSaida().filter((i) => i.dados.aprovado === true)
+  .sort((x, y) => (quando[x.nome] || "9").localeCompare(quando[y.nome] || "9"));
 // quanto falta para um horário (AAAA-MM-DD HH:MM no fuso do canal)
 function falta(momento) {
   const ms = (s) => Date.parse(s.replace(" ", "T") + ":00Z");
@@ -347,8 +353,10 @@ function desenharFila() {
   const ordem = ordemDeSaida();
   const marcas = {};
   for (const i of ordem) { const s = (i.dados.pronto || {}).sha256; if (s) marcas[s] = (marcas[s] || 0) + 1; }
-  const aprovados = ordem.filter((i) => i.dados.aprovado === true);
-  $("fila-contagem").textContent = `${aprovados.length} aprovados de ${ordem.length}`;
+  const aprovados = naOrdem(quando), esperando = ordem.filter((i) => i.dados.aprovado !== true);
+  const livres = aprovados.filter((i) => !agendado(i.dados));
+  $("fila-contagem").textContent = [aprovados.length === 1 ? "1 aprovado" : `${aprovados.length} aprovados`,
+    esperando.length ? `${esperando.length} para aprovar` : ""].filter(Boolean).join(" · ");
   const proximo = ordem.find((i) => quando[i.nome] && Object.values(quando).sort()[0] === quando[i.nome]);
   const fim = Object.values(quando).sort().pop();
   const porDia = horarios(estado.perfil).length;
@@ -364,45 +372,54 @@ function desenharFila() {
         proximo ? el("div", {classe: "hero-conta", texto: falta(momento)}) : null,
         el("div", {classe: "hero-titulo", texto: proximo ? tituloDe(proximo.dados) : "Aprove um vídeo ou peça um à IA na aba Criar."}),
         proximo ? postarAgoraOuPedido(proximo) : null),
-      proximo ? capaDaFila(proximo.dados.slug || proximo.nome.replace(/^\d+-|\.json$/g, ""), "capa-hero") : null),
+      proximo ? capaDaFila(proximo.dados.slug || proximo.nome.replace(/^\d+-|\.json$/g, ""), "capa-hero" + (proximo.dados.formato === "longo" ? " deitada" : "")) : null),
     el("div", {classe: "hero-stats"},
       stat(String(aprovados.length), "aprovados"),
       stat(fim ? `${fim.slice(8, 10)}/${fim.slice(5, 7)}` : "–", "fila até"),
       stat(String(porDia), "por dia")),
     resumoDeHoje() || "");  // sem números ainda, replaceChildren(null) escrevia "null" na tela
-  const lista = $("fila-lista"); lista.replaceChildren();
-  ordem.forEach((item, indice) => {
-    const d = item.dados;
+  const cartao = (item, numero) => {
+    const d = item.dados, sai = quando[item.nome], marcado = agendado(d), episodio = d.formato === "longo";
     // quem fez, quando sai e quanto dura numa linha só; cor só no que pede atenção
     const meta = el("div", {classe: "meta"},
       ehDaIA(d) ? el("span", {classe: "etiqueta ia", texto: d.pedido_celular ? "IA · seu pedido" : "IA"}) :
         d.tipo === "pronto" ? el("span", {classe: "etiqueta", texto: "seu vídeo"}) : null,
-      quando[item.nome] ? el("span", {}, "sai ", el("span", {classe: "hora", texto: quandoLegivel(quando[item.nome])})) : null,
-      agendado(d) ? el("span", {}, "agendado ", el("span", {classe: "hora", texto: quandoLegivel(agendado(d))})) : null,
+      episodio ? el("span", {classe: "etiqueta", texto: "episódio"}) : null,
+      sai && sai !== marcado ? el("span", {}, "sai ", el("span", {classe: "hora", texto: quandoLegivel(sai)})) : null,
+      marcado ? el("span", {}, "agendado para ", el("span", {classe: "hora", texto: quandoLegivel(marcado)})) : null,
       d.duracao_s ? el("span", {texto: `${Math.round(d.duracao_s)} s`}) : null);
     const avisos = el("div", {classe: "etiquetas"},
-      d.aprovado ? null : el("span", {classe: "etiqueta espera", texto: "esperando aprovação"}),
-      d.duracao_s > LONGO_S ? el("span", {classe: "etiqueta espera", texto: "longo para o canal"}) : null,
+      d.duracao_s > LONGO_S && !episodio ? el("span", {classe: "etiqueta espera", texto: "longo para o canal"}) : null,
       !valeAte(d) ? null : foraDoPrazo(d, agoraNoFuso(fuso(estado.perfil)).slice(0, 10)) ?
         el("span", {classe: "etiqueta alerta", texto: "passou da data, não sai"}) :
         el("span", {classe: "etiqueta", texto: `vale até ${valeAte(d).slice(8, 10)}/${valeAte(d).slice(5, 7)}`}),
       marcas[(d.pronto || {}).sha256] > 1 ? el("span", {classe: "etiqueta alerta", texto: "repetido"}) : null);
-    const botao = (nome, rotulo, acao) => el("button", {type: "button", "aria-label": rotulo, title: rotulo, onclick: acao}, icone(nome));
+    const botao = (nome, rotulo, acao, desligado) => {
+      const b = el("button", {type: "button", "aria-label": rotulo, title: rotulo, onclick: acao}, icone(nome));
+      b.disabled = !!desligado;
+      return b;
+    };
     const acoes = el("div", {classe: "acoes"},
       el("button", {type: "button", classe: "aprovar " + (d.aprovado ? "ligado" : "desligado"),
         "aria-label": d.aprovado ? "Tirar aprovação" : "Aprovar", onclick: () => mudarAprovacao(item, !d.aprovado)},
         d.aprovado ? icone("certo") : null, d.aprovado ? "Aprovado" : "Aprovar"),
       el("div", {classe: "mover"},
-        botao("cima", "Subir", () => mover(indice, -1)),
-        botao("baixo", "Descer", () => mover(indice, 1)),
-        botao("primeiro", "Postar primeiro", () => mover(indice, -indice)),
+        // cada botão só aparece onde faz alguma coisa: sem aprovação não há vez, e o agendado já tem a hora dele
+        ...(!numero ? [] : marcado ? [el("button", {type: "button", classe: "com-texto", texto: "Tirar a hora marcada", onclick: () => desagendar(item)})] : [
+          botao("cima", "Subir", () => mover(item, -1), item === livres[0]),
+          botao("baixo", "Descer", () => mover(item, 1), item === livres[livres.length - 1]),
+          botao("primeiro", "Postar primeiro", () => mover(item, -livres.length), item === livres[0])]),
         botao("lapis", "Mudar o título", () => editarTitulo(item))));
-    lista.append(el("div", {classe: "cartao item" + (item === proximo ? " vez" : "")},
-      el("div", {classe: "linha-item"}, el("span", {classe: "numero", texto: String(indice + 1)}),
+    return el("div", {classe: "cartao item" + (item === proximo ? " vez" : "")},
+      el("div", {classe: "linha-item"}, numero ? el("span", {classe: "numero", texto: String(numero)}) : null,
         el("div", {classe: "item"}, el("div", {classe: "titulo-item", texto: tituloDe(d)}), meta),
-        capaDaFila(d.slug || item.nome.replace(/^\d+-|\.json$/g, ""))),
-      avisos, acoes));
-  });
+        capaDaFila(d.slug || item.nome.replace(/^\d+-|\.json$/g, ""), "capa-fila" + (episodio ? " deitada" : ""))),
+      avisos, acoes);
+  };
+  $("fila-espera").hidden = !esperando.length;
+  $("fila-espera-lista").replaceChildren(...esperando.map((i) => cartao(i)));
+  const lista = $("fila-lista"); lista.replaceChildren(...aprovados.map((i, n) => cartao(i, n + 1)));
+  if (!aprovados.length && ordem.length) lista.append(el("p", {classe: "suave", texto: "Nenhum vídeo aprovado: nada sai até você aprovar um."}));
   if (!ordem.length) lista.append(el("p", {classe: "suave", texto: "A fila está vazia. Peça um vídeo à IA ou envie o seu na aba Criar."}));
 }
 
@@ -438,7 +455,7 @@ const capaDoYoutube = (id, classe = "capa-fila") => el("img", {classe, alt: "", 
 function capaDaFila(slug, classe = "capa-fila") {
   const nome = `${slug}.jpg`, sha = (estado.listaCapas || {})[nome];
   if (!sha) return null;
-  const img = el("img", {classe, alt: ""});
+  const img = el("img", {classe, alt: "", onload: (ev) => { if (ev.target.naturalWidth > ev.target.naturalHeight) ev.target.classList.add("deitada"); }});
   const pronta = estado.capas[sha];
   if (pronta) img.src = pronta;
   else (estado.capas[sha + ":carregando"] ||= gh("GET", `/repos/${estado.repo}/contents/${base()}/capas/${encodeURIComponent(nome)}?ref=${estado.ramo}`)
@@ -484,17 +501,22 @@ async function mudarAprovacao(item, valor) {
   item.dados.aprovado = valor;
   await salvarFila([item], `celular: ${valor ? "aprovar" : "tirar aprovação de"} ${item.nome}`);
 }
-async function mover(indice, passo) {
-  const ordem = ordemDeSaida().filter((i) => !agendado(i.dados));
-  const atual = ordemDeSaida()[indice];
-  const de = ordem.indexOf(atual);
-  if (de < 0) return aviso("Esse vídeo está agendado: a hora dele já está marcada.", true);
+async function mover(item, passo) {
+  // a ordem da tela passa a ser a do dono, como na aba Postagem do Estúdio
+  const ordem = naOrdem(previsao()).filter((i) => !agendado(i.dados));
+  const de = ordem.indexOf(item);
+  if (de < 0) return;
   const para = Math.max(0, Math.min(ordem.length - 1, de + passo));
   if (para === de) return;
   ordem.splice(para, 0, ordem.splice(de, 1)[0]);
   const mudados = [];
   ordem.forEach((i, n) => { if (i.dados.posicao !== n + 1) { i.dados.posicao = n + 1; mudados.push(i); } });
   await salvarFila(mudados, "celular: ordem da fila");
+}
+async function desagendar(item) {
+  if (!confirm(`Tirar a hora marcada (${quandoLegivel(agendado(item.dados))}) de "${tituloDe(item.dados)}"? Ele volta para a fila comum.`)) return;
+  delete item.dados.agendado_para;
+  await salvarFila([item], `celular: tirar o horário de ${item.nome}`);
 }
 async function editarTitulo(item) {
   const atual = tituloDe(item.dados);
@@ -647,6 +669,7 @@ function graficoDias(dias) {
   const n = dias.length, melhor = Math.max(...dias.map((d) => d.views)), {passo, topo} = escala(melhor);
   const soma = (xs, campo) => xs.reduce((a, d) => a + (d[campo] || 0), 0);
   const semana = dias.slice(-7), anterior = n >= 14 ? dias.slice(-14, -7) : [];
+  const ate = dias[n - 1].dia, atraso = (Date.parse(diaNoCanal(new Date().toISOString())) - Date.parse(ate)) / 864e5;
   const leitura = el("div", {classe: "leitura", "aria-live": "polite"});
   const grade = el("div", {classe: "grade", "aria-hidden": "true"}), barras = el("div", {classe: "barras", "aria-hidden": "true"});
   for (let v = 0; v <= topo; v += passo) {
@@ -672,7 +695,7 @@ function graficoDias(dias) {
       const pct = antes ? Math.round((total - antes) / antes * 100) : null;
       // nada nulo vai para o replaceChildren: ele escreveria "null" na tela
       leitura.replaceChildren(...[el("div", {classe: "leitura-valor", texto: fmt(total)}),
-        el("div", {classe: "leitura-texto", texto: `visualizações nos últimos 7 dias${inscritosTexto(soma(semana, "inscritos"))}`}),
+        el("div", {classe: "leitura-texto", texto: `visualizações em 7 dias, até ${diaCurto(ate)}${inscritosTexto(soma(semana, "inscritos"))}`}),
         pct === null ? null : !pct ? el("span", {classe: "etiqueta", texto: "o mesmo que nos 7 dias anteriores"}) :
           el("span", {classe: "etiqueta " + (pct > 0 ? "ok" : "espera")}, icone(pct > 0 ? "tendencia" : "queda"),
             `${fmt(Math.abs(pct))}% ${pct > 0 ? "a mais" : "a menos"} que nos 7 dias anteriores`)].filter(Boolean));
@@ -718,6 +741,7 @@ function graficoDias(dias) {
   }
   const dica = el("p", {classe: "dica-toque", texto: matchMedia("(hover: hover)").matches ?
     "Passe o mouse nas barras para ver cada dia." : "Toque numa barra para ver o dia."});
+  if (atraso >= 2) dica.append(` O YouTube conta os dias com atraso: o que saiu depois de ${diaCurto(ate)} ainda não está aqui.`);
   const tabela = el("details", {classe: "dias-tabela"}, el("summary", {texto: "Ver os números de cada dia"}),
     el("table", {},
       el("thead", {}, el("tr", {}, el("th", {scope: "col", texto: "Dia"}), el("th", {scope: "col", texto: "Visualizações"}),
@@ -896,6 +920,7 @@ function caixaDeTexto(chave, rotulo, alvo) {
   return el("div", {classe: "responder"}, chips, caixa, botao);
 }
 
+const TIPO_COMENTARIO = {pergunta: "pergunta", correcao: "correção", ideia: "ideia de vídeo", critica: "crítica", spam: "spam"};
 function desenharComentarios() {
   const n = estado.numeros || {}, lista = $("comentarios-lista"), novo = $("comentario-novo");
   lista.replaceChildren(); novo.replaceChildren();
@@ -913,19 +938,29 @@ function desenharComentarios() {
   for (const c of mostrar) {
     const situacao = situacaoPedido(c.id);
     const aberto = estado.respondendo && estado.respondendo.chave === c.id;
+    // o que o Atendente (IA) leu: o tipo do comentário e a resposta que ele sugere; quem publica é o dono
+    const ia = (!c.do_canal && (estado.triagem || {})[c.id]) || {}, tipo = TIPO_COMENTARIO[ia.categoria];
+    const sugestao = !c.resposta && ["pendente", "conferir"].includes(ia.estado) ? String(ia.rascunho || "").trim() : "";
     const cartao = el("div", {classe: "cartao comentario"},
       el("div", {classe: "suave pequeno", texto: `${c.video_titulo ? c.video_titulo.replace(/ ?#shorts/i, "") : "vídeo"} · ${c.quando ? haQuanto(c.quando) : ""}`}),
       el("div", {classe: "autor", texto: c.do_canal ? "Você (canal)" : c.autor || "alguém"}),
       el("p", {classe: "texto-comentario", texto: c.texto}),
       el("div", {classe: "etiquetas"},
         c.curtidas ? el("span", {classe: "etiqueta", title: "curtidas"}, icone("coracao"), fmt(c.curtidas)) : null,
+        tipo && !c.resposta ? el("span", {classe: "etiqueta" + (ia.categoria === "correcao" ? " espera" : ""), texto: tipo}) : null,
         c.resposta ? el("span", {classe: "etiqueta ok", texto: "respondido"}) : null,
         situacao ? el("span", {classe: situacao.classe, texto: situacao.texto}) : null),
       c.resposta ? el("p", {classe: "resposta-canal", texto: "Você: " + c.resposta}) : null);
     if (!c.do_canal && !situacao?.classe.includes("quando")) {
+      const abrir = (texto) => { estado.respondendo = {chave: c.id, texto}; desenharComentarios(); };
       if (aberto) cartao.append(caixaDeTexto(c.id, "Publicar resposta", {comentario: c.id}));
+      else if (sugestao) cartao.append(
+        el("div", {classe: "sugestao"}, el("div", {classe: "rotulo", texto: "O Atendente sugere"}), el("p", {texto: sugestao}),
+          ia.estado === "conferir" ? el("p", {classe: "suave pequeno", texto: "É uma correção: confira o fato antes de publicar."}) : null),
+        el("div", {classe: "botoes"}, el("button", {type: "button", classe: "discreto", texto: "Usar esta", onclick: () => abrir(sugestao)}),
+          el("button", {type: "button", classe: "discreto", texto: "Escrever outra", onclick: () => abrir("")})));
       else cartao.append(el("button", {type: "button", classe: "discreto", texto: c.resposta ? "Responder de novo" : "Responder",
-        onclick: () => { estado.respondendo = {chave: c.id, texto: ""}; desenharComentarios(); }}));
+        onclick: () => abrir("")}));
     }
     lista.append(cartao);
   }
@@ -1294,12 +1329,13 @@ async function desenharEpisodios() {
   for (const f of lista) {
     const naFila = estado.fila.find((i) => i.nome === f.arquivo);
     const d = naFila ? naFila.dados : null;
-    const situacao = !d ? "já saiu da fila" : !d.aprovado ? "esperando a sua aprovação" :
+    const slug = f.arquivo.replace(/^nuvem-|\.json$/g, ""), postado = estado.titulos[slug];
+    const situacao = !d ? (postado ? "postado" : "já saiu da fila") : !d.aprovado ? "esperando a sua aprovação" :
       agendado(d) ? "aprovado, sai " + quandoLegivel(agendado(d)) : "aprovado";
     feitos.append(el("div", {classe: "cartao rodada"},
       el("span", {classe: "ponto " + (d && !d.aprovado ? "espera" : "ok"), "aria-hidden": "true"}),
       el("div", {classe: "item"},
-        el("div", {classe: "titulo-item", texto: d ? tituloDe(d) : f.arquivo.replace(/^nuvem-|\.json$/g, "").replace(/-/g, " ")}),
+        el("div", {classe: "titulo-item", texto: d ? tituloDe(d) : postado || slug.replace(/-/g, " ")}),
         el("div", {classe: "suave", texto: `${situacao} · feito ${quandoLegivel(f.quando.slice(0, 16).replace("T", " "))}`}))));
   }
   if (!lista.length) feitos.append(el("p", {classe: "suave", texto: "Nenhum episódio feito na nuvem ainda."}));
@@ -1542,7 +1578,7 @@ function desenharMonitor() {
         nota,
         v.duracao_s ? el("span", {classe: v.duracao_s > LONGO_S ? "etiqueta espera" : "etiqueta", texto: `${Math.round(v.duracao_s)} s`}) : null,
         v.sozinha ? el("span", {classe: "etiqueta", texto: "leva automática"}) : null,
-        el("span", {classe: "etiqueta", texto: "criado " + quandoLegivel(v.criado.slice(0, 16))})),
+        v.criado ? el("span", {classe: "etiqueta", texto: "criado " + quandoLegivel(v.criado.slice(0, 16))}) : null),
       ...(v.pontos || []).map((t) => el("div", {classe: "ponto-revisao", texto: t})),
       acoes));
   }
@@ -1640,7 +1676,8 @@ function desenharCriar() {
       el("div", {classe: "titulo-item", texto: semPonto(saude.map((i) => i.s.frase).join(" "))})),
     icone("direita"));
   sistema.title = "Abrir os Agentes";
-  $("criar-quando").textContent = estado.monitor ? "PC visto " + haQuanto(estado.monitor.atualizado) : "";
+  $("criar-quando").textContent = !estado.monitor ? "" : naNuvem() ? "última rodada da nuvem " + haQuanto(estado.monitor.atualizado) :
+    "PC visto " + haQuanto(estado.monitor.atualizado);
   const lista = $("criar-pedidos"); lista.replaceChildren();
   for (const p of pedidosComSituacao().slice(0, 10)) {
     const [classe, rotulo] = SITUACAO_PEDIDO[p.situacao] || ["", p.situacao];
